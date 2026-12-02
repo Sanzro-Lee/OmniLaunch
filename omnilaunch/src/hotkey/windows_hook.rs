@@ -163,6 +163,28 @@ unsafe extern "system" fn keyboard_proc(
         layer.handle(ev, std::time::Instant::now())
     };
 
+    // 诊断日志。只在 RUST_LOG=omnilaunch=trace 时输出,
+    // 正常跑不受影响。
+    //
+    // 为什么需要它上一条经验:"按住不动"这种症状有四个可能的位置
+    // (钩子没收到 / 状态机没进修饰模式 / on_tick 没返回 / 动作没执行),
+    // 没有日志只能靠猜,一个个加代码试,浪费时间。
+    if log::log_enabled!(log::Level::Trace) && (ev.down || is_up) {
+        log::trace!(
+            "hook: key={:?} down={} → {:?}",
+            ev.key, down,
+            match &disposition {
+                Disposition::PassThrough => "Pass",
+                Disposition::Swallow => "Swallow",
+                Disposition::Emit(a) => {
+                    log::trace!("  emit {a:?}");
+                    "Emit"
+                }
+                Disposition::Defer { .. } => "Defer",
+            }
+        );
+    }
+
     match disposition {
         Disposition::PassThrough => unsafe { CallNextHookEx(None, code, wparam, lparam) },
         Disposition::Swallow => LRESULT(1),
@@ -248,16 +270,52 @@ pub fn install(
 
 /// 长按检测定时器。
 ///
-/// 钩子收不到「按住不动」的事件,必须自己轮询。
-/// 10ms 一次,开销可忽略(只是读一个原子量并比较时间)。
+/// Tick 轮询间隔。REPEAT_INTERVAL 是 35ms,10ms 有三倍余量。
+const TICK_POLL_MS: u64 = 10;
+
+/// 长按检测 + 按住重复定时器。
+///
+/// ## 两个职责
+///
+/// 1. 长按 CapsLock 超过 TAP_TIMEOUT → 进入修饰模式
+/// 2. 修饰模式下按住 J/K/N/P → 按 REPEAT_INTERVAL 反复移动光标
+///
+/// ## 这里被改坏过两次
+///
+/// 第一版:`let _ = layer.on_tick(...)` —— 重复动作算出来没人执行,
+/// 按住 J 只走一格。
+///
+/// 第二版:合并 macOS 代码时又被覆盖回 `let _ =`。
+/// 症状和第一版一样,但更难发现 —— 因为 macOS 侧是对的,
+/// 单测也是对的(on_tick 确实返回了动作),只有真机按住才暴露。
+///
+/// **改这个函数时务必确认返回值被投递到 tx**。
 fn spawn_tick_timer() {
     std::thread::Builder::new()
         .name("omnilaunch-caps-tick".into())
         .spawn(|| loop {
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            std::thread::sleep(std::time::Duration::from_millis(TICK_POLL_MS));
             let Some(state) = STATE.get() else { return };
-            let mut layer = state.layer.lock();
-            let _ = layer.on_tick(std::time::Instant::now());
+
+            // 锁范围严格限制在取动作。
+            // 执行动作要调 SendInput,持锁做慢操作会让钩子回调阻塞
+            // (它也要拿这把锁)。
+            let action = {
+                let mut layer = state.layer.lock();
+                layer.on_tick(std::time::Instant::now())
+            };
+
+            // 投递到工作线程,和正常按键走完全一致的执行路径。
+            if action.is_some() && log::log_enabled!(log::Level::Trace) {
+                log::trace!("tick 重复触发: {action:?}");
+            }
+            if let Some(a) = action {
+                if state.tx.try_send(a).is_err() {
+                    // 通道满 = 上一个还没执行完,丢弃这次。
+                    // 宁可少重复一次,也不要在通道里堆积导致光标猛跳。
+                    log::trace!("重复动作被丢弃(通道满)");
+                }
+            }
         })
         .ok();
 }

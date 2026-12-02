@@ -849,3 +849,70 @@ fn calc_copy_value_has_no_thousands_separator() {
         "前端映射时字段名必须是后端返回的 copy_value"
     );
 }
+
+/// 两个平台的 tick 定时器都必须**执行** on_tick 的返回值。
+///
+/// ## 这个 bug 出现过三次
+///
+/// 1. 最初:`let _ = layer.on_tick(...)` —— 按住 J 只走一格
+/// 2. 修好后又合并 macOS 代码被覆盖
+/// 3. macOS 侧先写对,Windows 侧又写错
+///
+/// 单测抓不到:on_tick 确实返回了动作,逻辑全对。
+/// 只有真机按住才有症状(光标不动,或按住停不下来)。
+///
+/// 所以用静态检查兜住:on_tick 的返回值必须被投递。
+#[test]
+fn tick_timer_dispatches_repeat_actions() {
+    for (name, path) in [
+        ("windows", "../omnilaunch/src/hotkey/windows_hook.rs"),
+        ("macos", "../omnilaunch/src/hotkey/macos_hook.rs"),
+    ] {
+        let src = read(path);
+
+        // 找 on_tick 调用点。按行定位,避免在中文多字节边界上切字符串
+        // (直接用字节下标切 UTF-8 会 panic: "not a char boundary")。
+        let lines: Vec<&str> = src.lines().collect();
+        // 跳过注释行 —— 文档里会提到 `on_tick(...)` 作为反例,
+        // 那是说明文字,不是真实调用。
+        let idx = lines
+            .iter()
+            .position(|l| {
+                let t = l.trim_start();
+                !t.starts_with("//") && l.contains("on_tick(")
+            })
+            .unwrap_or_else(|| panic!("{name}: 找不到 on_tick 调用"));
+
+        let lo = idx.saturating_sub(4);
+        let hi = (idx + 8).min(lines.len());
+        let around = lines[lo..hi].join("\n");
+
+        assert!(
+            !around.contains("let _ = layer.on_tick")
+                && !around.contains("let _ = st.layer.lock().on_tick"),
+            "{name}: on_tick 的返回值被丢弃了 —— 重复动作不会被执行。\n\
+             必须写成 `let action = {{ ... on_tick(...) }};` 然后投递。\n\
+             这段代码:\n{around}"
+        );
+
+        // 必须有投递动作
+        assert!(
+            src.contains("try_send")
+                || src.contains("super::dispatch")
+                || src.contains("\n                dispatch(a)"),
+            "{name}: 没有找到把重复动作投递出去的代码"
+        );
+    }
+}
+
+/// 按住重复在默认绑定里必须存在,且 N 是下移。
+///
+/// 用户明确要 `CapsLock + N` 下移(不是 J)。
+#[test]
+fn default_binding_n_moves_down() {
+    let src = read("../omnilaunch/src/hotkey/caps_layer.rs");
+    assert!(
+        src.contains("(Key::N, sk(Key::Down))"),
+        "默认绑定必须有 N → Down"
+    );
+}

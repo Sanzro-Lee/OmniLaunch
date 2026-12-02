@@ -21,7 +21,7 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(1500);
 
-    println!("=== 真实线程 + 真实时间:按住 CapsLock+J {hold_ms}ms ===");
+    println!("=== 真实线程 + 真实时间:按住 CapsLock+N {hold_ms}ms ===");
 
     let layer = Arc::new(parking_lot::Mutex::new(CapsLayer::with_defaults()));
     let fired = Arc::new(AtomicU32::new(0));
@@ -65,7 +65,7 @@ fn main() {
 
     // 按下 J
     let t0 = Instant::now();
-    let d = layer.lock().handle(down(Key::J), t0);
+    let d = layer.lock().handle(down(Key::N), t0);
     let first = matches!(d, Disposition::Emit(_));
     println!("  首次按下执行: {first}");
 
@@ -76,7 +76,7 @@ fn main() {
     let total = repeats + if first { 1 } else { 0 };
 
     // 松开
-    layer.lock().handle(up(Key::J), Instant::now());
+    layer.lock().handle(up(Key::N), Instant::now());
     std::thread::sleep(Duration::from_millis(200));
     let after_release = fired.load(Ordering::Relaxed);
 
