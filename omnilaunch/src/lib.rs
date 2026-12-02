@@ -7,6 +7,7 @@
 
 pub mod calc;
 pub mod plugin;
+pub mod plugin_throttle;
 pub mod plugin_config;
 pub mod commands;
 pub mod win_focus;

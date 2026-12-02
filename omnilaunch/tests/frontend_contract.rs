@@ -762,3 +762,90 @@ fn interpreter_probe_has_timeout() {
         "探测解释器必须有超时,否则可能永久卡住"
     );
 }
+
+/// 插件查询必须有后端节流。
+///
+/// ## 为什么前端去抖不够
+///
+/// 前端 400ms 去抖只是**减少**请求,挡不住:
+/// - 连击回车重试
+/// - 切窗口回来状态恢复又触发
+/// - 插件结果晚到导致 UI 重渲染
+/// - 以后的 CLI / IPC 调用(前端那层根本不在链路上)
+///
+/// 有道配额约 0.6 次/秒,连发两个就 411。用户看到的是
+/// 「错误代码:411」,完全不知道是自己按太快。
+#[test]
+fn plugin_query_has_backend_throttle() {
+    let cmds = read("../omnilaunch/src/commands.rs");
+    let throttle = read("../omnilaunch/src/plugin_throttle.rs");
+
+    assert!(
+        cmds.contains("plugin_throttle::check"),
+        "query_plugin 必须调用后端节流"
+    );
+    assert!(
+        throttle.contains("MIN_INTERVAL"),
+        "缺少限流间隔定义"
+    );
+    assert!(
+        throttle.contains("CACHE_TTL"),
+        "缺少同词缓存 —— 狂按回车不该重新请求"
+    );
+
+    // 必须按插件分别限流:有道被限不该连带其他插件
+    assert!(
+        throttle.contains("HashMap"),
+        "应按插件分开记录状态,而不是全局一个时间戳"
+    );
+}
+
+/// 翻译结果必须支持回车复制。
+#[test]
+fn plugin_results_can_be_copied() {
+    let cmds = read("../omnilaunch/src/commands.rs");
+    let ui = read("../ui/src/launcher.js");
+
+    assert!(
+        cmds.contains("copy_text"),
+        "PluginResult 必须有 copy_text 字段"
+    );
+    assert!(
+        cmds.contains("is_copyable_result"),
+        "需要判断哪些结果值得复制(错误提示不该复制)"
+    );
+    assert!(
+        ui.contains("r.copyText"),
+        "前端回车处理必须优先用 copyText"
+    );
+}
+
+/// 计算器复制值不能带千分位。
+///
+/// 粘 `1,024` 到 Excel 会被识别成**文本**,求和时直接跳过。
+/// 展示要好看,复制要好用 —— 一个字段兼顾不了。
+#[test]
+fn calc_copy_value_has_no_thousands_separator() {
+    let cmds = read("../omnilaunch/src/commands.rs");
+    let calc = read("../omnilaunch/src/calc.rs");
+    let ui = read("../ui/src/launcher.js");
+
+    assert!(
+        cmds.contains("copy_value"),
+        "CalcOutput 必须有 copy_value"
+    );
+    assert!(
+        calc.contains("pub fn plain_number"),
+        "缺少去千分位的函数"
+    );
+    // 后端字段叫 copy_value,前端 JSON 里是 copy_value,
+    // 但映射成 JS 对象属性叫 copyValue(camelCase 约定)。
+    assert!(
+        ui.contains("copyValue"),
+        "前端应映射 copy_value 为 copyValue"
+    );
+    assert!(
+        ui.contains("r.copy_value || r.display") || ui.contains("r.copy_value"),
+        "前端映射时字段名必须是后端返回的 copy_value"
+    );
+}

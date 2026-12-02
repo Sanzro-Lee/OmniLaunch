@@ -635,12 +635,14 @@ pub fn calculate(expr: String) -> Option<CalcOutput> {
     }
     match crate::calc::eval(&expr) {
         Ok(r) => Some(CalcOutput {
-            display: r.display,
+            display: r.display.clone(),
+            copy_value: crate::calc::plain_number(&r.display),
             value: r.value,
             error: None,
         }),
         Err(e) => Some(CalcOutput {
             display: String::new(),
+            copy_value: String::new(),
             value: 0.0,
             error: Some(e.to_string()),
         }),
@@ -649,7 +651,14 @@ pub fn calculate(expr: String) -> Option<CalcOutput> {
 
 #[derive(Debug, Serialize)]
 pub struct CalcOutput {
+    /// 展示文本。大数带千分位(1,024),看着舒服。
     pub display: String,
+    /// 复制用的纯数字文本。**不带千分位**。
+    ///
+    /// 为什么单独给一个:展示要好看,复制要好用。
+    /// 把 `1,024` 粘到 Excel / 计算器 / 命令行会被当文本或报错,
+    /// 而 `1024` 到处都能用。一个字段兼顾不了两种需求。
+    pub copy_value: String,
     pub value: f64,
     pub error: Option<String>,
 }
@@ -676,6 +685,74 @@ pub async fn query_plugin(trigger: String, keyword: String) -> Result<Vec<Plugin
         return Err(format!("没有插件响应触发词 `{trigger}`"));
     }
 
+    // ---- 后端节流 ----
+    //
+    // 前端有 400ms 去抖,但那只是减少请求,挡不住所有路径:
+    // 连击回车、切窗口回来、结果晚到重渲染、以后的 CLI 调用。
+    //
+    // 有道配额约 0.6 次/秒,连发两个就 411。一旦触发,
+    // 用户看到的是「错误代码:411」,完全不知道是自己按太快。
+    //
+    // 这里按插件名分别限流:有道被限不该连带别的插件。
+    let throttle_key = plugins
+        .first()
+        .map(|(_, n)| n.clone())
+        .unwrap_or_else(|| trigger.clone());
+
+    match crate::plugin_throttle::check(&throttle_key, &keyword) {
+        crate::plugin_throttle::Throttle::Cached(rows) => {
+            log::debug!("插件 {throttle_key} 命中缓存: {keyword}");
+            return Ok(rows
+                .into_iter()
+                .map(|(title, subtitle, icon)| PluginResult {
+                    title,
+                    subtitle,
+                    icon: icon.unwrap_or_default(),
+                    plugin: throttle_key.clone(),
+                    action: None,
+                    copy_text: None,
+                })
+                .collect());
+        }
+        crate::plugin_throttle::Throttle::TooSoon {
+            retry_after,
+            previous,
+        } => {
+            log::debug!("插件 {throttle_key} 被限流,还需 {:?}", retry_after);
+            let mut out: Vec<PluginResult> = previous
+                .into_iter()
+                .map(|(title, subtitle, icon)| PluginResult {
+                    title,
+                    subtitle,
+                    icon: icon.unwrap_or_default(),
+                    plugin: throttle_key.clone(),
+                    action: None,
+                    copy_text: None,
+                })
+                .collect();
+            // 附一条提示。比冷冰冰的 411 有用 ——
+            // 用户至少知道"是我按太快了",而不是"这软件坏了"。
+            out.push(PluginResult {
+                title: "查询太频繁,稍候再试".into(),
+                subtitle: format!(
+                    "插件有调用频率限制,请等 {} 秒",
+                    retry_after.as_secs().max(1)
+                ),
+                icon: String::new(),
+                plugin: throttle_key.clone(),
+                action: None,
+                copy_text: None,
+            });
+            return Ok(out);
+        }
+        crate::plugin_throttle::Throttle::Allow => {}
+    }
+
+    // 闭包要 move 走 plugins,但节流记录还需要这两个值。
+    // 先克隆一份留外面用。
+    let throttle_key_clone = throttle_key.clone();
+    let keyword_clone = keyword.clone();
+
     tauri::async_runtime::spawn_blocking(move || {
         let mut out = Vec::new();
         for (dir, plugin_name) in plugins {
@@ -691,11 +768,23 @@ pub async fn query_plugin(trigger: String, keyword: String) -> Result<Vec<Plugin
             match crate::plugin::query(&p, &keyword, 8000) {
                 Ok(items) => {
                     for it in items {
+                        // 判断这条结果是否"可复制"。
+                        //
+                        // 只认翻译类结果:subtitle 是「翻译结果」。
+                        // 错误提示(错误代码:411)、操作项(打开网页)
+                        // 都不该复制 —— 复制个错误码对用户毫无价值,
+                        // 反而会把有用的内容覆盖掉。
+                        let copy_text = if is_copyable_result(&it) {
+                            Some(it.title.trim().to_string())
+                        } else {
+                            None
+                        };
                         out.push(PluginResult {
                             title: it.title,
                             subtitle: it.subtitle,
                             icon: it.ico_path,
                             plugin: plugin_name.clone(),
+                            copy_text,
                             action: it.action.map(|a| PluginAction {
                                 method: a.method,
                                 parameters: a.parameters,
@@ -712,14 +801,67 @@ pub async fn query_plugin(trigger: String, keyword: String) -> Result<Vec<Plugin
                         icon: String::new(),
                         plugin: plugin_name.clone(),
                         action: None,
+                        copy_text: None,
                     });
                 }
             }
         }
+
+        // 记录这次真实查询,供下次节流判断。
+        //
+        // 只缓存"正常结果"(含 copy_text 的那些),
+        // 错误提示不缓存 —— 否则用户修正问题后按回车,
+        // 还会看到旧的错误信息。
+        let cacheable: Vec<(String, String, Option<String>)> = out
+            .iter()
+            .filter(|r| r.copy_text.is_some() || r.action.is_some())
+            .map(|r| (r.title.clone(), r.subtitle.clone(), Some(r.icon.clone())))
+            .collect();
+        if !cacheable.is_empty() {
+            crate::plugin_throttle::record(&throttle_key_clone, &keyword_clone, cacheable);
+        }
+
         out
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// 判断一条插件结果是否值得复制。
+///
+/// ## 为什么不能无条件复制 Title
+///
+/// Wox 插件返回的东西五花八门:
+/// - 翻译结果 → Title 是译文,**该复制**
+/// - 错误提示 → Title 是「错误代码:411」,**不该复制**
+/// - 操作项   → Title 是「在浏览器中打开」,**不该复制**
+/// - 搜索结果 → Title 是文件名,复制了也没用
+///
+/// 判据用 SubTitle:Wox 插件的约定是把它当"类型标签"。
+/// 翻译类固定写「翻译结果」/「Translation」。
+/// 这比猜插件名可靠 —— 任何人写翻译插件都会这么标。
+fn is_copyable_result(it: &crate::plugin::WoxItem) -> bool {
+    let sub = it.subtitle.trim();
+    if sub.is_empty() {
+        // 没有副标题:可能是纯文本结果,但风险大,不复制
+        return false;
+    }
+
+    // 明确排除错误/操作类
+    let bad_markers = ["错误代码", "错误", "出错", "error", "打开", "Open", "点击"];
+    if bad_markers.iter().any(|m| sub.contains(m)) {
+        return false;
+    }
+
+    // 翻译结果的明确标记
+    let good = ["翻译结果", "译文", "Translation", "translation", "释义", "发音"];
+    if good.iter().any(|m| sub.contains(m)) {
+        return true;
+    }
+
+    // 其他情况:标题看起来像一句可用的文本(非空、不太长、不含明显 UI 词)
+    // 保守起见返回 false —— 宁可少复制,不要复制错东西。
+    false
 }
 
 #[derive(Debug, Serialize)]
@@ -729,6 +871,15 @@ pub struct PluginResult {
     pub icon: String,
     pub plugin: String,
     pub action: Option<PluginAction>,
+    /// 按回车时复制到剪贴板的文本。
+    ///
+    /// Wox 协议里没有"复制"这个概念 —— 插件只给 Title/SubTitle。
+    /// 但翻译类插件的结果本身就是用户想要的文本(译文),
+    /// 所以这里把 Title 填进来,回车即复制。
+    ///
+    /// `None` 表示这条不该被复制(比如错误提示、操作项)。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_text: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]

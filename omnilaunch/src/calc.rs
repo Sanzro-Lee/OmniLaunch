@@ -570,6 +570,41 @@ fn add_thousands(digits: &str) -> String {
     out
 }
 
+/// 把展示文本里的千分位去掉,得到可以直接复制的数字串。
+///
+/// ## 为什么要这个
+///
+/// 展示和复制是两个需求:
+/// - 展示:`1,024` 读起来清楚
+/// - 复制:`1024` 才能粘到 Excel / 计算器 / 命令行
+///
+/// 把 `1,024` 粘进 Excel 会被识别成**文本**,求和时直接跳过 ——
+/// 用户得手动改成数字格式,很烦。
+///
+/// 只去掉数字中间的逗号,负号、小数点、科学计数法原样保留。
+pub fn plain_number(display: &str) -> String {
+    if display.is_empty() {
+        return String::new();
+    }
+
+    let bytes = display.as_bytes();
+    let mut out = String::with_capacity(display.len());
+    for (i, ch) in display.char_indices() {
+        if ch == ',' {
+            // 只在"数字,数字"的形态下删除。
+            // 避免误伤理论上可能出现的其他逗号(当前不会出现,
+            // 但防御性处理)。
+            let prev_digit = i > 0 && bytes[i - 1].is_ascii_digit();
+            let next_digit = bytes.get(i + 1).is_some_and(|b| b.is_ascii_digit());
+            if prev_digit && next_digit {
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -709,6 +744,39 @@ mod tests {
         assert_eq!(d("999*999"), "998,001");
         assert_eq!(d("1000000*2"), "2,000,000");
         assert_eq!(d("-1234-1"), "-1,235");
+    }
+
+    #[test]
+    fn plain_number_strips_thousands_separator() {
+        assert_eq!(plain_number("1,024"), "1024");
+        assert_eq!(plain_number("2,000,000"), "2000000");
+        assert_eq!(plain_number("-1,235"), "-1235");
+        assert_eq!(plain_number("998,001"), "998001");
+        // 小数、科学计数法原样保留
+        assert_eq!(plain_number("0.3333333333"), "0.3333333333");
+        assert_eq!(plain_number("1e20"), "1e20");
+        assert_eq!(plain_number("42"), "42");
+        assert_eq!(plain_number(""), "");
+    }
+
+    /// 复制值必须能被解析回同样的数字。
+    ///
+    /// 这是"粘到 Excel 能求和"的契约。
+    #[test]
+    fn plain_number_roundtrips() {
+        for input in ["1000+24", "999*999", "2^20", "-1234-1", "3.5*2"] {
+            let r = eval(input).unwrap();
+            let plain = plain_number(&r.display);
+            let parsed: f64 = plain.parse().unwrap_or_else(|_| {
+                panic!("{plain:?} 不能被解析成数字(来自 {input})")
+            });
+            assert!(
+                (parsed - r.value).abs() < 1e-6,
+                "{input} → display={} plain={plain} parsed={parsed} value={}",
+                r.display,
+                r.value
+            );
+        }
     }
 
     #[test]

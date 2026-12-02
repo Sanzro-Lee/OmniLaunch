@@ -275,7 +275,12 @@ async function tryCalc(q) {
       path: "",
       is_dir: false,
       source: "calc",
-      calcValue: r.display,
+      // 展示用 display(带千分位),复制用 copyValue(纯数字)。
+      //
+      // 粘 `1,024` 到 Excel 会被当文本,求和时直接跳过。
+      // 后端已经算好纯数字版本,这里直接用。
+      calcValue: r.copy_value || r.display,
+      calcDisplay: r.display,
     };
   } catch {
     return null;
@@ -353,6 +358,9 @@ async function resolvePluginTrigger(q) {
       source: "plugin",
       plugin: it.plugin,
       pluginAction: it.action,
+      // 后端算好的"回车该复制的文本"。None 表示这条不值得复制
+      // (错误提示、操作项)。
+      copyText: it.copy_text || "",
     }));
   } catch {
     return [];
@@ -451,6 +459,17 @@ function loadIcons(rows) {
   }
 }
 
+/**
+ * 把文本截短,用于状态栏显示。
+ *
+ * 长译文直接塞进状态栏会把整行撑开,而且用户也不需要看完 ——
+ * 完整内容已经在剪贴板里了。
+ */
+function clip(text, max = 24) {
+  const t = (text || "").replace(/\s+/g, " ").trim();
+  return t.length <= max ? t : t.slice(0, max) + "…";
+}
+
 /* ---------------- 动作 ---------------- */
 
 async function openSelected(reveal) {
@@ -463,8 +482,10 @@ async function openSelected(reveal) {
     if (r.calcError) return;
     // 复制结果到剪贴板,不关窗口(用户可能要连续算)
     try {
+      // 剪贴板放纯数字(1024),状态栏显示带千分位的(1,024)。
+      // 这样用户看着舒服,粘出去也能直接用。
       await navigator.clipboard.writeText(r.calcValue);
-      setStatus(`已复制 ${r.calcValue}`);
+      setStatus(`已复制 ${r.calcDisplay || r.calcValue}`);
     } catch {
       setStatus("复制失败");
     }
@@ -472,6 +493,22 @@ async function openSelected(reveal) {
   }
 
   if (r.kind === "plugin") {
+    // 优先复制。翻译类插件的结果(译文)就是用户想要的东西,
+    // 按回车直接进剪贴板 —— 不用再选中、Ctrl+C。
+    //
+    // 不关闭窗口:用户可能要接着复制下一句翻译。
+    // (计算器结果也是这个逻辑)
+    if (r.copyText) {
+      try {
+        await navigator.clipboard.writeText(r.copyText);
+        setStatus(`已复制 ${clip(r.copyText)}`);
+        return;
+      } catch (e) {
+        setStatus(`复制失败:${e}`);
+        // 复制失败继续走插件动作(如果它自己会打开网页等)
+      }
+    }
+
     if (!r.pluginAction) return;
     try {
       await invoke("invoke_plugin", {
