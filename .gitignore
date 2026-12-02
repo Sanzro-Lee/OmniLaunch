@@ -1,0 +1,33 @@
+# 编译产物
+/target/
+**/target/
+Cargo.lock.bak
+
+# 打包产物(DMG / zip / app 由 CI 或本地脚本生成,不入库)
+/dist/
+*.dmg
+*.app
+*.zip
+
+# macOS
+.DS_Store
+**/.DS_Store
+.build-tools/
+
+# 运行时缓存
+**/__pycache__/
+*.pyc
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# 生成的 schema(Tauri 构建时重新生成)
+omnilaunch/gen/schemas/
+
+# 日志
+*.log
+
+# 工具内部状态
+.workbuddy/

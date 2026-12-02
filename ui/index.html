@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OmniLaunch</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body class="launcher-body">
+    <div class="panel" id="panel">
+      <div class="search-row">
+        <svg class="icon-search" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="M16.5 16.5L21 21" />
+        </svg>
+        <input
+          id="q"
+          type="text"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="搜索文件、应用…"
+        />
+        <div class="hint" id="hint"></div>
+      </div>
+
+      <div class="meta-row">
+        <span id="status">正在建立索引…</span>
+        <span id="timing"></span>
+      </div>
+
+      <ul class="results" id="results" role="listbox"></ul>
+
+      <div class="footer">
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+        <span><kbd>Enter</kbd> 打开</span>
+        <span><kbd>Tab</kbd> 定位</span>
+        <span><kbd>Esc</kbd> 关闭</span>
+        <span class="spacer"></span>
+        <span id="backend"></span>
+      </div>
+    </div>
+    <script type="module" src="./src/launcher.js"></script>
+  </body>
+</html>

@@ -1,0 +1,49 @@
+[workspace]
+resolver = "2"
+members = ["omnilaunch-core", "omnilaunch"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+license = "MIT"
+repository = "https://example.com/omnilaunch"
+
+[workspace.dependencies]
+anyhow = "1.0"
+thiserror = "2.0"
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+parking_lot = "0.13"
+crossbeam-channel = "0.5"
+rayon = "1.12"
+dirs = "7.0"
+chrono = "0.4"
+fuzzy-matcher = "0.3"
+ignore = "0.4.35"
+unicode-normalization = "0.1"
+percent-encoding = "2.3"
+
+# 注意:这里刻意不使用 nucleo-matcher。
+# nucleo 面向交互式多线程流式筛选(TUI 那种增量喂数据),
+# 对「一次性查询一批候选」的启动器场景,fuzzy_matcher 的 SkimMatcherV2 更快也更简单。
+# 里程碑 3 若需要 >50 万条目的扫描式挖掘,再换 nucleo。
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# 索引构建对启动延迟敏感,给核心库开更高的优化
+[profile.dev.package.omnilaunch-core]
+opt-level = 2
+
+# 测试/基准也要优化。默认 dev profile 下 Rust 是 -O0,
+# 32MB 字符串池的哈希表操作会慢 50 倍,基准数据完全失真。
+[profile.test]
+opt-level = 3
+debug = false
+incremental = false

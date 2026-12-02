@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OmniLaunch 设置</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body class="settings-body">
+    <header class="settings-header">
+      <h1>OmniLaunch 设置</h1>
+      <span class="settings-sub" id="env-line"></span>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-tab="index">索引</button>
+      <button class="tab" data-tab="caps">CapsLock+</button>
+      <button class="tab" data-tab="hotkeys">热键</button>
+      <button class="tab" data-tab="plugins">插件</button>
+      <button class="tab" data-tab="about">关于</button>
+    </nav>
+
+    <main class="settings-main">
+      <!-- 索引 -->
+      <section class="tab-body" data-body="index">
+        <div class="stat-grid">
+          <div class="stat"><span class="k">条目</span><span class="v" id="s-entries">—</span></div>
+          <div class="stat"><span class="k">文件</span><span class="v" id="s-files">—</span></div>
+          <div class="stat"><span class="k">目录</span><span class="v" id="s-dirs">—</span></div>
+          <div class="stat"><span class="k">内存占用</span><span class="v" id="s-mem">—</span></div>
+          <div class="stat"><span class="k">上次建索引</span><span class="v" id="s-ms">—</span></div>
+          <div class="stat"><span class="k">数据来源</span><span class="v" id="s-backend">—</span></div>
+        </div>
+
+        <div class="action-row">
+          <button class="btn primary" id="rebuild">重建索引</button>
+          <span class="inline-status" id="rebuild-status"></span>
+        </div>
+
+        <h3 class="section-title">索引范围</h3>
+        <div class="field">
+          <label for="roots">根目录(每行一个)</label>
+          <textarea id="roots" rows="4" spellcheck="false"></textarea>
+          <p class="help">留空则使用平台默认。Windows 默认索引全部固定盘。</p>
+        </div>
+        <div class="field">
+          <label for="excludes">排除目录(每行一个)</label>
+          <textarea id="excludes" rows="6" spellcheck="false"></textarea>
+          <p class="help">
+            按完整的目录名匹配。<code>node_modules</code> 不会误伤 <code>my-node_modules</code>。
+          </p>
+        </div>
+        <label class="check"><input type="checkbox" id="include-hidden" /> 索引隐藏文件(推荐开启,否则搜不到 <code>.env</code>)</label>
+
+        <div class="action-row">
+          <button class="btn primary" id="save-index">保存并重建</button>
+          <span class="inline-status" id="save-status"></span>
+        </div>
+      </section>
+
+      <!-- CapsLock+ -->
+      <section class="tab-body" data-body="caps" hidden>
+        <div id="caps-capability" class="capability"></div>
+
+        <label class="check"><input type="checkbox" id="caps-enabled" /> 启用 CapsLock 层</label>
+
+        <div class="field">
+          <label for="caps-timeout">
+            长按判定阈值:<strong id="caps-timeout-val">350</strong> ms
+          </label>
+          <input type="range" id="caps-timeout" min="200" max="600" step="10" value="350" />
+          <p class="help">
+            短按切换大小写;按住超过阈值后即为修饰键。太短容易误触,太长手感迟钝。
+          </p>
+        </div>
+
+        <h3 class="section-title">组合键映射</h3>
+        <table class="bindings">
+          <thead><tr><th>组合</th><th>动作</th></tr></thead>
+          <tbody id="bindings-body"></tbody>
+        </table>
+
+        <div class="action-row">
+          <button class="btn primary" id="save-caps">保存</button>
+          <span class="inline-status" id="caps-status"></span>
+        </div>
+      </section>
+
+      <!-- 热键 -->
+      <section class="tab-body" data-body="hotkeys" hidden>
+        <div class="field">
+          <label for="hk-open">唤出搜索框</label>
+          <input type="text" id="hk-open" spellcheck="false" />
+          <p class="help"><code>Alt+Space</code> · <code>Ctrl+Shift+K</code> · <code>Cmd+Space</code></p>
+        </div>
+        <div class="field">
+          <label for="hk-clip">剪贴板历史</label>
+          <input type="text" id="hk-clip" spellcheck="false" />
+        </div>
+        <div class="action-row">
+          <button class="btn primary" id="save-hotkeys">保存</button>
+          <span class="inline-status" id="hotkey-status"></span>
+        </div>
+        <p class="help">修改后需要重启 OmniLaunch 生效。</p>
+      </section>
+
+      <!-- 插件 -->
+      <section class="tab-body" data-body="plugins" hidden>
+        <div class="field">
+          <label>已安装</label>
+          <ul class="plugin-list" id="plugin-list">
+            <li class="plugin-empty">正在读取…</li>
+          </ul>
+        </div>
+
+        <div class="field">
+          <label for="plugin-path">安装插件</label>
+          <div class="row-inline">
+            <input type="text" id="plugin-path" spellcheck="false"
+                   placeholder="插件目录路径,或 .zip 文件路径" />
+            <button class="btn" id="pick-plugin">选择…</button>
+            <button class="btn primary" id="install-plugin">安装</button>
+          </div>
+          <p class="help">
+            支持 Wox 插件(Python / JavaScript / 可执行文件)。
+            插件需含 <code>plugin.json</code>。
+            已安装 Wox 的话会自动读取 <code>%APPDATA%\Wox\Plugins</code>。
+          </p>
+        </div>
+
+        <div class="field">
+          <label>推荐插件</label>
+          <ul class="plugin-recos">
+            <li>
+              <strong>有道翻译</strong> · 触发词 <code>ydt</code>
+              <p class="help">
+                github.com/wangjunchi/Wox_Plugin_YouDaoTranslation<br />
+                需要在该插件目录建 <code>api.json</code>,填入有道智云的应用 ID 与密钥。
+              </p>
+            </li>
+            <li>
+              <strong>插件库</strong>
+              <p class="help">www.wox.one/plugin —— 下载后解压,在上方填入目录路径安装。</p>
+            </li>
+          </ul>
+        </div>
+
+        <p class="help" id="plugin-status"></p>
+      </section>
+
+      <!-- 关于 -->
+      <section class="tab-body" data-body="about" hidden>
+        <dl class="about" id="about-list"></dl>
+        <div class="action-row">
+          <button class="btn" id="open-config">打开配置文件位置</button>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./src/settings.js"></script>
+  </body>
+</html>

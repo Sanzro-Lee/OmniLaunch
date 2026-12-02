@@ -1,0 +1,1107 @@
+/* OmniLaunch UI
+ *
+ * 两个窗口共用这套样式:
+ *   - index.html    启动器浮层(无边框、毛玻璃)
+ *   - settings.html 设置窗口(普通窗口、不透明)
+ *
+ * 主题跟随系统 prefers-color-scheme。
+ */
+
+/* ============================================================
+ * 0. 基础重置 + 关键规则
+ * ============================================================ */
+
+/* [hidden] 必须能压过任何 display 声明。
+ *
+ * 这是本项目踩过的真实 bug:`.panel { display: flex }` 的优先级
+ * 高于浏览器默认的 `[hidden] { display: none }`,导致 hidden 属性
+ * 完全失效,搜索面板和设置页在同一屏叠着渲染。
+ * 用 !important 是最省事也最可靠的修法。
+ */
+[hidden] {
+  display: none !important;
+}
+
+:root {
+  --bg: 18 18 20;
+  --panel-bg: 30 30 34;
+  --panel-border: 255 255 255;
+  --fg: 236 236 240;
+  --fg-dim: 150 150 160;
+  --accent: 94 160 255;
+  --danger: 255 105 97;
+  --ok: 90 200 130;
+  --radius: 14px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI",
+    "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --mono: "Cascadia Code", "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: 245 245 247;
+    --panel-bg: 255 255 255;
+    --panel-border: 0 0 0;
+    --fg: 28 28 32;
+    --fg-dim: 110 110 120;
+    --accent: 0 106 220;
+    --danger: 200 50 45;
+    --ok: 20 140 70;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  font-family: var(--font);
+  color: rgb(var(--fg));
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 启动器窗口:透明底,内容是浮层 */
+body.launcher-body {
+  overflow: hidden;
+  background: transparent;
+}
+
+/* 设置窗口:不透明底,正常滚动 */
+body.settings-body {
+  background: rgb(var(--bg));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ============================================================
+ * 1. 启动器浮层
+ * ============================================================ */
+
+/* 启动器浮层 —— 无外框。
+ *
+ * ## 之前为什么看起来"套了个框"
+ *
+ * 有三层东西叠出边框感:
+ *
+ * 1. `border: 1px solid rgb(... / 0.09)` —— 一条细线
+ * 2. `box-shadow: ..., 0 0 0 1px rgb(0 0 0 / 0.04)` ——
+ *    环形阴影在外圈**再套一条**,与 border 平行
+ * 3. `margin: 8px` + 窗口 `shadow: true` —— 窗口的系统阴影
+ *    从那 8px 空隙透出来,又形成一圈灰边
+ *
+ * 三条叠起来,就是用户说的"四周外边框,很不自然"。
+ *
+ * ## 现在怎么处理
+ *
+ * - 去掉 border(再细的描边在透明窗口上都会显出外框)
+ * - 阴影只留一层向下投射的柔光,不加环形
+ * - margin 归零,内容铺满窗口
+ * - **窗口侧关掉 `shadow`**(tauri.conf.json 里 `shadow: false`),
+ *   浮动感完全交给 CSS 的投影
+ *
+ * 边界感靠圆角 + 背景不透明度建立,不靠描边。
+ */
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin: 0;
+  border-radius: var(--radius);
+  background: rgb(var(--panel-bg) / 0.92);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  /* 不要 border —— 再细的描边在透明窗口上都会显出"外框" */
+  border: none;
+  /* 只保留一层向下的柔光阴影,不加环形描边 */
+  box-shadow: 0 18px 48px -16px rgb(0 0 0 / 0.5);
+  overflow: hidden;
+  animation: pop 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px 10px;
+  -webkit-app-region: drag;
+}
+
+.icon-search {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  stroke: rgb(var(--fg-dim));
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+}
+
+#q {
+  -webkit-app-region: no-drag;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: 500 22px/1.3 var(--font);
+  color: rgb(var(--fg));
+  caret-color: rgb(var(--accent));
+}
+
+#q::placeholder {
+  color: rgb(var(--fg-dim) / 0.62);
+  font-weight: 400;
+}
+
+.hint {
+  flex: 0 0 auto;
+  font: 500 11px/1 var(--mono);
+  color: rgb(var(--accent));
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgb(var(--accent) / 0.14);
+  letter-spacing: 0.02em;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.hint.on {
+  opacity: 1;
+}
+
+.meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 18px 8px;
+  font: 400 11.5px/1.4 var(--font);
+  color: rgb(var(--fg-dim));
+  min-height: 18px;
+}
+
+#status.busy::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: rgb(var(--accent));
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+#timing {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
+/* ---------- 结果列表 ---------- */
+
+.results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  padding: 4px 8px 8px;
+  scrollbar-width: thin;
+}
+
+.results::-webkit-scrollbar {
+  width: 8px;
+}
+.results::-webkit-scrollbar-thumb {
+  background: rgb(var(--fg) / 0.16);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  cursor: default;
+  user-select: none;
+}
+
+.row.sel {
+  background: rgb(var(--accent) / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent) / 0.28);
+}
+
+.row .glyph {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  /* 类目标记多为几何符号({} ≡ ¶ ▦),需要足够字号才认得出。
+     用 sans 而非 mono:符号在 sans 里更饱满,不会显得细瘦。 */
+  font: 600 13px/1 var(--font);
+  letter-spacing: -0.02em;
+  background: rgb(var(--fg) / 0.07);
+  color: rgb(var(--fg-dim));
+  user-select: none;
+}
+
+/* ---- 计算结果 ---- */
+
+.glyph.ext-calc {
+  color: #5ed6a0;
+  background: rgb(94 214 160 / 0.16);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.glyph.ext-plugin {
+  color: #c68bff;
+  background: rgb(198 139 255 / 0.16);
+  font-weight: 700;
+}
+
+/* 计算结果的标题是数字,用等宽字体方便对齐比较 */
+.row[data-kind="calc"] .title {
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 600;
+  color: #5ed6a0;
+  letter-spacing: 0.01em;
+}
+
+.row[data-kind="calc"].calc-error .title {
+  color: #ff9d6c;
+  font-size: 14px;
+}
+
+/* ---- 真实图标(Shell 提取的位图) ---- */
+
+.glyph.has-icon {
+  /* 有真图标时去掉色块底,图片自己带透明通道 */
+  background: transparent !important;
+  padding: 0;
+  overflow: hidden;
+}
+
+.glyph-img {
+  width: 100%;
+  height: 100%;
+  /* `contain` 会把非方形的缩略图缩成一条细带,两侧留大片空白,
+     看起来像"坏图"。`cover` 填满后再裁边,视觉上饱满得多。
+     图标本身是方形,cover 与 contain 对它们没有区别。 */
+  object-fit: cover;
+  display: block;
+  border-radius: 5px;
+  /* 淡入,避免从占位符切到图片时的突兀跳变 */
+  opacity: 0;
+  animation: icon-in 120ms ease-out forwards;
+}
+
+@keyframes icon-in {
+  to { opacity: 1; }
+}
+
+/* dir 的 ▸ 是小三角,单独放大一点才和别的符号视觉等重 */
+.glyph.ext-dir {
+  font-size: 15px;
+}
+
+.row.dir .glyph {
+  color: rgb(var(--accent));
+  background: rgb(var(--accent) / 0.13);
+}
+
+/* ---- 按文件类型着色 ----
+ *
+ * 不做真图标(要加载 exe/ico + 100ms 起步),用色块 + 两字母标记。
+ * 信息密度一样高,而且渲染零成本、可被 CSS 变量主题化。
+ * 颜色只区分"类别",不区分具体扩展名 —— 太多颜色反而看不出差别。
+ */
+.glyph.ext-dir {
+  color: rgb(var(--accent));
+  background: rgb(var(--accent) / 0.13);
+}
+.glyph.ext-code {
+  color: #6cc7ff;
+  background: rgb(108 199 255 / 0.14);
+}
+.glyph.ext-conf {
+  color: #ffcf5e;
+  background: rgb(255 207 94 / 0.14);
+}
+.glyph.ext-doc {
+  color: #9fa8ff;
+  background: rgb(159 168 255 / 0.14);
+}
+.glyph.ext-sheet {
+  color: #5ed6a0;
+  background: rgb(94 214 160 / 0.14);
+}
+.glyph.ext-image {
+  color: #ff8fb1;
+  background: rgb(255 143 177 / 0.14);
+}
+.glyph.ext-media {
+  color: #c68bff;
+  background: rgb(198 139 255 / 0.14);
+}
+.glyph.ext-archive {
+  color: #c9a06a;
+  background: rgb(201 160 106 / 0.14);
+}
+.glyph.ext-exe {
+  color: #ff9d6c;
+  background: rgb(255 157 108 / 0.14);
+}
+.glyph.ext-file {
+  color: rgb(var(--fg-dim));
+  background: rgb(var(--fg) / 0.07);
+}
+
+/* 浅色主题下降低饱和度,否则深色块在浅底上过重 */
+@media (prefers-color-scheme: light) {
+  .glyph[class*="ext-"] {
+    filter: saturate(0.85) brightness(0.82);
+  }
+}
+
+.row .body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.row .title {
+  font: 500 14px/1.25 var(--font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row .title mark {
+  background: transparent;
+  color: rgb(var(--accent));
+  font-weight: 650;
+}
+
+.row .sub {
+  font: 400 11.5px/1.2 var(--font);
+  color: rgb(var(--fg-dim));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+}
+
+.row .badge {
+  flex: 0 0 auto;
+  font: 500 10px/1 var(--mono);
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: rgb(var(--fg-dim));
+  background: rgb(var(--fg) / 0.07);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.empty {
+  padding: 34px 20px;
+  text-align: center;
+  color: rgb(var(--fg-dim));
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.empty code,
+.help code,
+td code,
+.check code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(var(--fg) / 0.08);
+}
+
+/* ---------- 底栏 ---------- */
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  border-top: 1px solid rgb(var(--panel-border) / 0.07);
+  font: 400 11px/1 var(--font);
+  color: rgb(var(--fg-dim));
+  background: rgb(var(--panel-border) / 0.02);
+}
+
+.footer .spacer {
+  flex: 1;
+}
+
+kbd {
+  display: inline-block;
+  font: 500 10px/1 var(--mono);
+  padding: 3px 5px;
+  margin-right: 3px;
+  border-radius: 4px;
+  background: rgb(var(--fg) / 0.09);
+  box-shadow: inset 0 -1px 0 rgb(var(--fg) / 0.08);
+  color: rgb(var(--fg) / 0.86);
+}
+
+/* ============================================================
+ * 2. 设置窗口
+ * ============================================================ */
+
+.settings-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid rgb(var(--panel-border) / 0.07);
+}
+
+.settings-header h1 {
+  font: 600 16px/1.2 var(--font);
+}
+
+.settings-sub {
+  font: 400 11.5px/1 var(--mono);
+  color: rgb(var(--fg-dim));
+}
+
+.tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  padding: 0 18px;
+  border-bottom: 1px solid rgb(var(--panel-border) / 0.08);
+  background: rgb(var(--panel-border) / 0.02);
+}
+
+.tab {
+  border: 0;
+  background: transparent;
+  color: rgb(var(--fg-dim));
+  font: 500 12.5px/1 var(--font);
+  padding: 11px 14px 12px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 120ms;
+}
+
+.tab:hover {
+  color: rgb(var(--fg));
+}
+
+.tab.active {
+  color: rgb(var(--fg));
+  border-bottom-color: rgb(var(--accent));
+}
+
+.settings-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.tab-body {
+  padding: 20px 24px 28px;
+  font-size: 13px;
+  line-height: 1.65;
+  max-width: 720px;
+}
+
+/* ---------- 统计卡片 ---------- */
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(var(--fg) / 0.04);
+  border: 1px solid rgb(var(--panel-border) / 0.06);
+}
+
+.stat .k {
+  font-size: 11px;
+  color: rgb(var(--fg-dim));
+}
+
+.stat .v {
+  font: 600 15px/1.2 var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 表单控件 ---------- */
+
+.section-title {
+  font: 600 12px/1 var(--font);
+  color: rgb(var(--fg-dim));
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 22px 0 12px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgb(var(--panel-border) / 0.07);
+}
+
+.field {
+  margin-bottom: 16px;
+}
+
+.field > label {
+  display: block;
+  font-weight: 550;
+  margin-bottom: 7px;
+  font-size: 12.5px;
+}
+
+.field input[type="text"],
+.field textarea {
+  width: 100%;
+  border: 1px solid rgb(var(--panel-border) / 0.14);
+  background: rgb(var(--fg) / 0.04);
+  color: rgb(var(--fg));
+  border-radius: 8px;
+  padding: 8px 11px;
+  font: 400 12.5px/1.55 var(--mono);
+  outline: none;
+  resize: vertical;
+  transition: border-color 120ms;
+}
+
+.field input[type="text"]:focus,
+.field textarea:focus {
+  border-color: rgb(var(--accent) / 0.65);
+}
+
+.field input[type="range"] {
+  width: 100%;
+  max-width: 320px;
+  accent-color: rgb(var(--accent));
+}
+
+.help {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: rgb(var(--fg-dim));
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+  margin-bottom: 16px;
+}
+
+.check input[type="checkbox"] {
+  accent-color: rgb(var(--accent));
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 16px;
+  font: 500 12.5px/1 var(--font);
+  cursor: pointer;
+  color: rgb(var(--fg));
+  background: rgb(var(--fg) / 0.09);
+  transition:
+    background 120ms,
+    opacity 120ms;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: rgb(var(--fg) / 0.14);
+}
+
+.btn.primary {
+  background: rgb(var(--accent));
+  color: #fff;
+}
+
+.btn.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.inline-status {
+  font-size: 12px;
+  color: rgb(var(--fg-dim));
+}
+
+.inline-status.ok {
+  color: rgb(var(--ok));
+}
+
+.inline-status.err {
+  color: rgb(var(--danger));
+}
+
+/* ---------- 能力提示 ---------- */
+
+.capability {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  background: rgb(var(--accent) / 0.1);
+  border-left: 3px solid rgb(var(--accent));
+  display: none;
+}
+
+.capability.on {
+  display: block;
+}
+
+.capability.warn {
+  background: rgb(var(--danger) / 0.1);
+  border-left-color: rgb(var(--danger));
+}
+
+/* ---------- 表格 ---------- */
+
+.bindings {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  margin-top: 4px;
+}
+
+.bindings th,
+.bindings td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgb(var(--panel-border) / 0.07);
+}
+
+.bindings th {
+  font-weight: 600;
+  color: rgb(var(--fg-dim));
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.bindings td:first-child {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: rgb(var(--accent));
+  width: 40%;
+}
+
+/* ---------- 关于 ---------- */
+
+.about {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 10px 18px;
+  font-size: 12.5px;
+}
+
+.about dt {
+  color: rgb(var(--fg-dim));
+}
+
+.about dd {
+  font-family: var(--mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+/* ---------------- 插件管理 ---------------- */
+
+.plugin-list,
+.plugin-recos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.plugin-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgb(var(--fg) / 0.09);
+  border-radius: 9px;
+  margin-bottom: 8px;
+  background: rgb(var(--fg) / 0.02);
+}
+
+.plugin-main {
+  flex: 1 1 0;
+  /* 关键:flex 子项默认 min-width:auto,内容(长路径/警告)会把
+     它撑开。设 0 才能让文字正常换行而不是被挤成竖排单字。 */
+  min-width: 0;
+  /* 防止 CJK 文本在窄容器里逐字换行 */
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.plugin-name {
+  font-weight: 600;
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.plugin-ver {
+  font: 500 11px/1 var(--mono);
+  color: rgb(var(--fg-dim));
+  opacity: 0.8;
+}
+
+.plugin-tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(var(--accent) / 0.15);
+  color: rgb(var(--accent));
+}
+
+.plugin-desc {
+  font-size: 12px;
+  color: rgb(var(--fg-dim));
+  margin-top: 3px;
+  line-height: 1.5;
+}
+
+.plugin-triggers {
+  font-size: 11.5px;
+  color: rgb(var(--fg-dim));
+  margin-top: 5px;
+  opacity: 0.85;
+}
+
+.plugin-triggers code {
+  font-family: var(--mono);
+  background: rgb(var(--fg) / 0.07);
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 2px;
+}
+
+.plugin-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* 按钮区固定宽度,不参与收缩 */
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+.plugin-on {
+  font-size: 12px;
+  color: rgb(var(--fg-dim));
+}
+
+.plugin-empty {
+  padding: 16px;
+  text-align: center;
+  color: rgb(var(--fg-dim));
+  font-size: 12.5px;
+  border: 1px dashed rgb(var(--fg) / 0.12);
+  border-radius: 9px;
+}
+
+.plugin-recos li {
+  padding: 10px 0;
+  border-bottom: 1px solid rgb(var(--fg) / 0.07);
+  font-size: 12.5px;
+}
+
+.plugin-recos li:last-child {
+  border-bottom: none;
+}
+
+.plugin-recos strong {
+  font-weight: 600;
+}
+
+.plugin-recos code {
+  font-family: var(--mono);
+  background: rgb(var(--fg) / 0.07);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.row-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.row-inline input {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn.small {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.btn.danger {
+  color: #ff9d6c;
+  border-color: rgb(255 157 108 / 0.3);
+}
+
+.btn.danger:hover {
+  background: rgb(255 157 108 / 0.1);
+}
+
+/* 开关:用 checkbox + 相邻 span 做,不额外依赖 */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  color: rgb(var(--fg-dim));
+}
+
+.switch input {
+  accent-color: rgb(var(--accent));
+  cursor: pointer;
+}
+
+/* 插件配置警告 */
+.plugin-warn {
+  margin-top: 6px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  background: rgb(255 196 92 / 0.12);
+  border-left: 2px solid rgb(255 196 92);
+  color: rgb(200 150 50);
+  /* 警告块自己也要能收缩,否则长文本把父容器撑爆 */
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.plugin-warn.err {
+  background: rgb(255 120 100 / 0.12);
+  border-left-color: rgb(255 120 100);
+  color: rgb(220 100 90);
+}
+
+.plugin-warn code {
+  font-family: var(--mono);
+  background: rgb(var(--fg) / 0.08);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* 插件安装路径,单行省略 */
+.plugin-path {
+  margin-top: 5px;
+  font: 500 10.5px/1.4 var(--mono);
+  color: rgb(var(--fg-dim));
+  opacity: 0.65;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* ---------------- 插件配置面板 ---------------- */
+
+.cfg-panel {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border: 1px solid rgb(var(--accent) / 0.3);
+  border-radius: 10px;
+  background: rgb(var(--accent) / 0.04);
+  animation: cfg-in 140ms ease-out;
+}
+
+@keyframes cfg-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.cfg-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgb(var(--fg) / 0.08);
+}
+
+.cfg-head strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.cfg-head .help {
+  flex: 1;
+  margin: 0;
+  text-align: left;
+}
+
+.cfg-field {
+  margin-bottom: 14px;
+}
+
+.cfg-field label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: rgb(var(--fg-dim));
+  margin-bottom: 5px;
+}
+
+.cfg-field input {
+  width: 100%;
+  padding: 7px 10px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  border-radius: 7px;
+  border: 1px solid rgb(var(--fg) / 0.14);
+  background: rgb(var(--bg) / 0.6);
+  color: rgb(var(--fg));
+  box-sizing: border-box;
+}
+
+.cfg-field input:focus {
+  outline: none;
+  border-color: rgb(var(--accent) / 0.65);
+  box-shadow: 0 0 0 2px rgb(var(--accent) / 0.15);
+}
+
+.cfg-field input::placeholder {
+  color: rgb(var(--fg-dim));
+  opacity: 0.55;
+}
+
+/* 密钥标记 */
+.cfg-secret-tag {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--font);
+  background: rgb(255 120 100 / 0.15);
+  color: rgb(220 110 95);
+  letter-spacing: 0.02em;
+}
+
+.cfg-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.cfg-tab {
+  padding: 4px 11px;
+  font-size: 11.5px;
+  border-radius: 6px;
+  border: 1px solid rgb(var(--fg) / 0.12);
+  background: transparent;
+  color: rgb(var(--fg-dim));
+  cursor: pointer;
+  font-family: var(--mono);
+}
+
+.cfg-tab.on {
+  background: rgb(var(--accent) / 0.14);
+  border-color: rgb(var(--accent) / 0.4);
+  color: rgb(var(--accent));
+}
+
+/* 配置项错误提示 */
+.cfg-issue {
+  margin: 5px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: rgb(220 100 90);
+  background: rgb(255 120 100 / 0.08);
+  border-radius: 5px;
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
+}
+
+.cfg-field input.invalid {
+  border-color: rgb(220 100 90 / 0.65);
+  background: rgb(255 120 100 / 0.05);
+}
+
+.cfg-field input.invalid:focus {
+  box-shadow: 0 0 0 2px rgb(220 100 90 / 0.18);
+}
