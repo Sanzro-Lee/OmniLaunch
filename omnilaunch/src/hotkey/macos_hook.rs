@@ -141,8 +141,9 @@ const TICK_POLL_MS: u64 = 10;
 /// 这里是 `st.layer.lock().on_tick(...)`,返回值直接丢了。
 /// 重复动作算出来没人执行,按住 J 只走一格。
 ///
-/// 注意:执行动作必须**在锁外**。`super::dispatch` 会调
-/// CGEventPost,持锁做慢操作会让 CGEventTap 回调阻塞
+/// 注意:执行动作必须**在锁外**。`dispatch` 只是往 tx 队列投递,
+/// 真正的 `CGEventPost` 在 "omnilaunch-keyexec" 线程上做;
+/// 持锁做慢操作会让 CGEventTap 回调阻塞
 /// (它也要拿这把锁)。
 fn spawn_tick_timer() {
     std::thread::Builder::new()
