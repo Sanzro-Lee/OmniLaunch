@@ -159,9 +159,14 @@ fn spawn_tick_timer() {
                 }
             };
 
-            // 走和普通按键完全一致的分派路径
+            // 走和普通按键完全一致的分派路径。
+            //
+            // 必须是**本模块**的 `dispatch`(投递到 tx 队列,由
+            // "omnilaunch-keyexec" 线程执行),不是 `super::dispatch` ——
+            // `hotkey::mod` 里没有这个函数,macOS 上直接 E0425 编译失败。
+            // Windows 侧的 dispatch 在 `windows_hook` 里,同名不同模块。
             if let Some(a) = action {
-                super::dispatch(a);
+                dispatch(a);
             }
         })
         .ok();
