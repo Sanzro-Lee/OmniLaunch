@@ -463,11 +463,14 @@ mod create_tap {
             Disposition::PassThrough => event,
             Disposition::Swallow => std::ptr::null_mut(),
             Disposition::Emit(a) => {
-                super::dispatch(a);
+                // 本模块的 dispatch,不是 super::。
+                // `hotkey::mod` 里没有这个函数 —— 用 super:: 会 E0425,
+                // macOS 直接编译失败。(同样的坑上次在 tick 定时器里踩过)
+                dispatch(a);
                 std::ptr::null_mut()
             }
             Disposition::Defer { on_timeout } => {
-                super::dispatch(on_timeout);
+                dispatch(on_timeout);
                 std::ptr::null_mut()
             }
         }

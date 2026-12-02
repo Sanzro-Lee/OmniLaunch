@@ -2755,7 +2755,7 @@ dependencies = [
 
 [[package]]
 name = "omnilaunch"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2790,7 +2790,7 @@ dependencies = [
 
 [[package]]
 name = "omnilaunch-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",

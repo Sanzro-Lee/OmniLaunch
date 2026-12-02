@@ -23,13 +23,26 @@
 
 set -euo pipefail
 
-REPO="Sanzro-Lee/OmniLaunch"
-TAG="v0.1.0"
-NAME="OmniLaunch 0.1.0"
-VERSION="0.1.0"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
 
-WIN_ZIP="D:/Develop/workbuddycache/2026-11-30-21-43-47/dist/OmniLaunch-0.1.0-windows-x64.zip"
-MAC_ZIP="D:/Develop/omnilaunch-0.1.0-macos-src/dist/OmniLaunch-0.1.0-macos-arm64.zip"
+REPO="Sanzro-Lee/OmniLaunch"
+# 版本从 Cargo.toml 读,不硬编码 ——
+# 改版本忘了改脚本,会发出名字和内容不符的包。
+VERSION="$(sed -n '/^\[workspace\.package\]/,/^\[/p' Cargo.toml \
+  | grep -m1 '^version' \
+  | sed -E 's/^version[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/')"
+
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] \
+  || { echo "无法从 Cargo.toml 解析版本号(得到 '$VERSION')"; exit 1; }
+
+TAG="v$VERSION"
+NAME="OmniLaunch $VERSION"
+
+# 产物路径。都从本仓库 dist/ 取 —— 跨平台构建产出的包先拷进来。
+WIN_ZIP="$ROOT/dist/OmniLaunch-$VERSION-windows-x64.zip"
+MAC_ZIP="$ROOT/dist/OmniLaunch-$VERSION-macos-arm64.zip"
+MAC_DMG="$ROOT/dist/OmniLaunch-$VERSION-macos-arm64.dmg"
 
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[失败]\033[0m %s\n' "$*" >&2; exit 1; }
@@ -41,6 +54,14 @@ TOKEN="${1:-${GH_TOKEN:-}}"
 
 [ -f "$WIN_ZIP" ] || die "找不到 Windows 包: $WIN_ZIP"
 [ -f "$MAC_ZIP" ] || die "找不到 macOS 包: $MAC_ZIP"
+
+# dmg 可选:macOS 用户更习惯拖 app,但 zip 也能用。
+# 没有 dmg 就只发 zip,不阻断发布。
+if [ -f "$MAC_DMG" ]; then
+  say "检测到 dmg,一并上传"
+else
+  say "没有 dmg,只上传 zip"
+fi
 
 API="https://api.github.com/repos/$REPO"
 AUTH_H="-H"
@@ -129,6 +150,9 @@ upload() {
 say "上传安装包"
 upload "$WIN_ZIP"
 upload "$MAC_ZIP"
+[ -f "$MAC_DMG" ] && upload "$MAC_DMG"
+
+true
 
 # ---------- 4. 汇总 ----------
 say "完成"

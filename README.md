@@ -341,17 +341,27 @@ python main.py '{"method":"query","parameters":["hello"],"proxy":{}}'
 
 ### 有道翻译插件
 
-1. 下载插件到本地目录:
-   ```bash
-   git clone https://github.com/wangjunchi/Wox_Plugin_YouDaoTranslation
-   ```
-2. 设置 → 插件 → 填目录路径 → **安装**
-3. 点该插件的 **「配置」** 按钮,在表单里填 `appID` 和 `appKey`
-   (去 https://ai.youdao.com 注册应用即可获得)
+**插件地址**:[wangjunchi/Wox_Plugin_YouDaoTranslation](https://github.com/wangjunchi/Wox_Plugin_YouDaoTranslation)
+
+```bash
+git clone https://github.com/wangjunchi/Wox_Plugin_YouDaoTranslation
+```
+
+1. 把插件下载到本地(上面这条命令)
+2. 设置 → 插件 → 填刚下载的目录路径 → **安装**
+3. 点该插件的 **「配置」** 按钮,填 `appID` 和 `appKey`
+   (去 [ai.youdao.com](https://ai.youdao.com) 注册应用即可获得)
 4. **保存配置**
-5. 输入 `ydt 你好`
+5. 输入 `ydt 你好`,回车复制译文
 
 不需要创建、编辑或打开任何 JSON 文件。
+
+> **密钥说明**:有道控制台「应用总览」里有三项,只需要前两个。
+> - `应用 ID` → 填 `appID`,16 位十六进制
+> - `应用密钥` → 填 `appKey`,**32 位**
+> - `APlkey` → **不用**,那是第三方接入专用,不参与签名
+>
+> 填错长度时输入框会立刻标红提示,不用等到请求失败。
 
 ### 内置 wox.py(关键)
 

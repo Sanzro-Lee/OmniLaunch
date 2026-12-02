@@ -25,11 +25,31 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def read_version() -> str:
+    """从 Cargo.toml 读工作区版本。
+
+    不要在脚本里硬编码版本号 —— 改 Cargo.toml 忘了改脚本,
+    产出的 zip 名字和实际版本对不上,发出去才发现。
+    """
+    import re
+
+    with open(os.path.join(ROOT, "Cargo.toml"), encoding="utf-8") as f:
+        text = f.read()
+    # 找 [workspace.package] 段里的 version
+    m = re.search(r"\[workspace\.package\][\s\S]*?^version\s*=\s*\"([^\"]+)\"", text, re.M)
+    if not m:
+        raise SystemExit("无法从 Cargo.toml 解析版本号")
+    return m.group(1)
+
+
+VERSION = read_version()
 DIST = os.path.join(ROOT, "dist", "OmniLaunch")
 EXE = os.path.join(ROOT, "target", "release", "omnilaunch.exe")
 TOOLCHAIN = "stable-x86_64-pc-windows-msvc"
 
-README = """OmniLaunch 0.1.0 - Windows x64
+README = f"""OmniLaunch {VERSION} - Windows x64
 
 运行: 双击 OmniLaunch.exe,无需安装。
 
@@ -123,7 +143,7 @@ def package() -> None:
 
 def zipit() -> None:
     print("[3/3] 打 zip…")
-    out = os.path.join(ROOT, "dist", "OmniLaunch-0.1.0-windows-x64.zip")
+    out = os.path.join(ROOT, "dist", f"OmniLaunch-{VERSION}-windows-x64.zip")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name in os.listdir(DIST):
             z.write(os.path.join(DIST, name), arcname=os.path.join("OmniLaunch", name))
