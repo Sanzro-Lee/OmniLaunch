@@ -1,8 +1,12 @@
 # OmniLaunch
 
-把 **Wox**(启动器)、**Everything**(秒搜全盘)、**CapsLock+**(键盘层)合成一个跨平台软件。
+<img src="docs/assets/banner.png" alt="OmniLaunch — Wox / CapsLock+ / Everything / Alfred 四合一, macOS + Windows" width="100%">
+
+把 **Wox**(启动器)、**Everything**(秒搜全盘)、**CapsLock+**(键盘层)、**Alfred**(macOS 效率工具)合成一个跨平台软件。
 
 Windows / macOS / Linux 三平台,Rust + Tauri 2,单个二进制。
+
+**[⬇ 下载](../../releases)** · **[功能说明](#功能)** · **[插件兼容](#wox-插件兼容)**
 
 ---
 

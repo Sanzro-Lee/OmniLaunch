@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 500" width="680" height="500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#12131A"/>
+      <stop offset="55%" stop-color="#161821"/>
+      <stop offset="100%" stop-color="#1B1E2B"/>
+    </linearGradient>
+
+    <radialGradient id="glowA" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5AA0FF" stop-opacity="0.5"/>
+      <stop offset="60%" stop-color="#5AA0FF" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#5AA0FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowC" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="iconBg" x1="0" y1="0" x2="0.7" y2="1">
+      <stop offset="0%" stop-color="#262A33"/>
+      <stop offset="100%" stop-color="#15171E"/>
+    </linearGradient>
+    <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7BB6FF"/>
+      <stop offset="100%" stop-color="#4A93F5"/>
+    </linearGradient>
+
+    <filter id="iconShadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#000" flood-opacity="0.55"/>
+    </filter>
+    <filter id="tileShadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#000" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <rect width="680" height="500" fill="url(#bg)"/>
+
+  <ellipse cx="340" cy="300" rx="300" ry="210" fill="url(#glowA)"/>
+  <ellipse cx="130" cy="95" rx="170" ry="130" fill="url(#glowB)"/>
+  <ellipse cx="560" cy="105" rx="160" ry="120" fill="url(#glowC)"/>
+
+  <rect x="0.5" y="0.5" width="679" height="499" fill="none" stroke="#FFFFFF" stroke-opacity="0.05"/>
+
+  <text x="340" y="52" text-anchor="middle" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif"
+        font-size="27" font-weight="700" fill="#F2F4F8" letter-spacing="0.6">OmniLaunch</text>
+  <text x="340" y="74" text-anchor="middle" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif"
+        font-size="11" fill="#8A93A6" letter-spacing="2.4">ONE LAUNCHER · macOS + WINDOWS</text>
+
+  <!-- Wox -->
+  <g transform="translate(56,118)" filter="url(#tileShadow)">
+    <rect width="58" height="58" rx="14" fill="#F5EFE6" stroke="#E8DCC8" stroke-width="1"/>
+    <path d="M13 19 L20 40 L26 27 L32 40 L39 19" fill="none" stroke="#E8833A" stroke-width="4"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="47" cy="15" r="3.4" fill="#E8833A" opacity="0.75"/>
+  </g>
+  <text x="85" y="196" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif"
+        font-size="11" fill="#9AA3B5">Wox</text>
+
+  <!-- CapsLock+ -->
+  <g transform="translate(178,118)" filter="url(#tileShadow)">
+    <rect width="58" height="58" rx="14" fill="#2A2340" stroke="#8B5CF6" stroke-opacity="0.55" stroke-width="1"/>
+    <path d="M29 14 L15 30 H23 V40 H35 V30 H43 Z" fill="#A78BFA"/>
+  </g>
+  <text x="207" y="196" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif"
+        font-size="11" fill="#9AA3B5">CapsLock+</text>
+
+  <!-- Everything -->
+  <g transform="translate(300,118)" filter="url(#tileShadow)">
+    <rect width="58" height="58" rx="14" fill="#152A2E" stroke="#22D3EE" stroke-opacity="0.5" stroke-width="1"/>
+    <circle cx="26" cy="25" r="9" fill="none" stroke="#2DD4BF" stroke-width="3.4"/>
+    <path d="M32.5 31.5 L41 40" stroke="#2DD4BF" stroke-width="3.8" stroke-linecap="round"/>
+  </g>
+  <text x="329" y="196" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif"
+        font-size="11" fill="#9AA3B5">Everything</text>
+
+  <!-- Alfred:黑色圆角方块 + 白色礼帽 -->
+  <g transform="translate(422,118)" filter="url(#tileShadow)">
+    <rect width="58" height="58" rx="14" fill="#1C1C1E" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+    <!-- 帽冠(梯形,上窄下宽) -->
+    <path d="M25.5 16 H32.5 L34 30 H24 Z" fill="#FFFFFF"/>
+    <!-- 帽檐(宽扁圆角矩形) -->
+    <rect x="16.5" y="29.5" width="25" height="5.6" rx="2.8" fill="#FFFFFF"/>
+    <!-- 帽带(深色横条,分隔帽冠与帽檐) -->
+    <rect x="25.4" y="25.6" width="7.2" height="3.4" fill="#1C1C1E"/>
+  </g>
+  <text x="451" y="196" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif"
+        font-size="11" fill="#9AA3B5">Alfred</text>
+
+  <!-- 汇聚线 -->
+  <path d="M85 212 C 85 250, 250 250, 318 274" fill="none" stroke="#5AA0FF" stroke-opacity="0.26"
+        stroke-width="1.6" stroke-dasharray="4 4"/>
+  <path d="M207 212 C 207 248, 285 252, 322 274" fill="none" stroke="#8B5CF6" stroke-opacity="0.26"
+        stroke-width="1.6" stroke-dasharray="4 4"/>
+  <path d="M329 212 C 329 240, 330 252, 333 272" fill="none" stroke="#22D3EE" stroke-opacity="0.26"
+        stroke-width="1.6" stroke-dasharray="4 4"/>
+  <path d="M451 212 C 451 248, 390 252, 348 274" fill="none" stroke="#3B82F6" stroke-opacity="0.26"
+        stroke-width="1.6" stroke-dasharray="4 4"/>
+
+  <!-- OmniLaunch 图标 -->
+  <g transform="translate(340,352)" filter="url(#iconShadow)">
+    <rect x="-72" y="-72" width="144" height="144" rx="34" fill="url(#iconBg)"
+          stroke="#5AA0FF" stroke-opacity="0.28" stroke-width="1.4"/>
+    <circle cx="-6" cy="-8" r="34" fill="none" stroke="url(#lens)" stroke-width="12"/>
+    <circle cx="-6" cy="-8" r="11.5" fill="#4A6FA8" opacity="0.72"/>
+    <path d="M16 14 L42 40" stroke="url(#lens)" stroke-width="13" stroke-linecap="round"/>
+  </g>
+
+  <ellipse cx="340" cy="424" rx="96" ry="15" fill="#5AA0FF" opacity="0.12"/>
+
+  <g transform="translate(340,462)">
+    <rect x="-142" y="-13" width="130" height="26" rx="13" fill="#FFFFFF" fill-opacity="0.055"
+          stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+    <text x="-77" y="5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif"
+          font-size="11" fill="#C9D2E2">macOS · arm64</text>
+
+    <rect x="12" y="-13" width="130" height="26" rx="13" fill="#FFFFFF" fill-opacity="0.055"
+          stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+    <text x="77" y="5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif"
+          font-size="11" fill="#C9D2E2">Windows · x64</text>
+  </g>
+</svg>
