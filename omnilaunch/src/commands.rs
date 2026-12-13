@@ -4,6 +4,27 @@
 //! 返回 `Result<T, String>` —— Tauri 要求错误可序列化,`anyhow::Error` 不行。
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static ACTIVE_PLUGIN_RUNS: AtomicUsize = AtomicUsize::new(0);
+const MAX_CONCURRENT_PLUGIN_RUNS: usize = 4;
+
+fn reserve_plugin_slot(active: &AtomicUsize, maximum: usize) -> bool {
+    active
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            (n < maximum).then_some(n + 1)
+        })
+        .is_ok()
+}
+
+fn acquire_plugin_run() -> Result<PluginRunPermit<'static>, String> {
+    try_acquire_plugin_run(&ACTIVE_PLUGIN_RUNS, MAX_CONCURRENT_PLUGIN_RUNS)
+        .ok_or_else(|| "插件正在忙，请稍后重试".to_string())
+}
+
+fn try_acquire_plugin_run(active: &AtomicUsize, maximum: usize) -> Option<PluginRunPermit<'_>> {
+    reserve_plugin_slot(active, maximum).then(|| PluginRunPermit { active })
+}
 
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -44,7 +65,20 @@ pub async fn search(state: St<'_>, query: String) -> Result<SearchResponse, Stri
                 plugin_mode: false,
             };
         }
-        let results = st.engine.search_index(&st.index, q);
+        let mut results = st.engine.search_index(&st.index, q);
+        let mut app_results = st.engine.search_index(&st.apps, q);
+        for result in &mut app_results { result.source = omnilaunch_core::Source::App; }
+        results.extend(app_results);
+        results.sort_by(|a, b| b.score.cmp(&a.score));
+        results.truncate(200);
+        #[cfg(target_os = "windows")]
+        if results.is_empty() {
+            if let Ok(raw) = crate::platform::everything_query(q, 200) {
+                let fallback = omnilaunch_core::index::FileIndex::new(omnilaunch_core::index::IndexConfig::default());
+                fallback.rebuild(raw);
+                results = st.engine.search_index(&fallback, q);
+            }
+        }
         SearchResponse {
             results,
             elapsed_us: t0.elapsed().as_micros(),
@@ -89,6 +123,16 @@ pub fn open_result(path: String, is_dir: bool) -> Result<(), String> {
     // 按 is_dir 走 reveal_in_folder 只会打开 Finder 定位,
     // 用户回车后什么都没发生 —— 这是"搜到了但用不了"的典型症状。
     let is_app_bundle = path.to_lowercase().ends_with(".app");
+
+    #[cfg(target_os = "linux")]
+    if path.to_ascii_lowercase().ends_with(".desktop") {
+        return std::process::Command::new("gio")
+            .arg("launch")
+            .arg(&path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("启动桌面应用失败: {e}"));
+    }
 
     if is_dir && !is_app_bundle {
         reveal_in_folder(path)
@@ -144,6 +188,17 @@ pub fn get_stats(state: St<'_>) -> omnilaunch_core::index::IndexStats {
 }
 
 #[tauri::command]
+pub fn get_clipboard_history(state: St<'_>) -> Vec<String> {
+    state.clipboard_history.read().iter().cloned().collect()
+}
+
+#[tauri::command]
+pub fn copy_clipboard_history(_state: St<'_>, text: String) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    clipboard.set_text(text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn rebuild_index(state: St<'_>) -> Result<omnilaunch_core::index::IndexStats, String> {
     let st = state.inner().clone();
     // 用户点「重建索引」的语义是「我怀疑索引不对,给我重来一遍」。
@@ -165,7 +220,32 @@ pub fn get_config(state: St<'_>) -> Config {
 }
 
 #[tauri::command]
-pub fn save_config(state: St<'_>, config: Config) -> Result<(), String> {
+pub async fn check_for_updates(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+    Ok(update.map(|u| u.version))
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle, expected_version: String) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?
+        .ok_or_else(|| "没有可安装的更新".to_string())?;
+    if update.version != expected_version {
+        return Err("更新版本已变化，请重新检查".into());
+    }
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn save_config(app: AppHandle, state: St<'_>, config: Config) -> Result<(), String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let autolaunch = app.autolaunch();
+    if config.general.launch_at_login {
+        autolaunch.enable().map_err(|e| format!("启用开机自启失败: {e}"))?;
+    } else {
+        autolaunch.disable().map_err(|e| format!("关闭开机自启失败: {e}"))?;
+    }
     crate::config::save(&config).map_err(|e| e.to_string())?;
     *state.config.write() = config;
     Ok(())
@@ -668,6 +748,7 @@ pub struct CalcOutput {
 /// 返回的条目已经是 OmniLaunch 的结果格式,前端直接渲染。
 #[tauri::command]
 pub async fn query_plugin(trigger: String, keyword: String) -> Result<Vec<PluginResult>, String> {
+    let permit = acquire_plugin_run()?;
     let idx = trigger.to_ascii_lowercase();
     let plugins: Vec<(std::path::PathBuf, String)> = plugin_dirs()
         .iter()
@@ -754,6 +835,7 @@ pub async fn query_plugin(trigger: String, keyword: String) -> Result<Vec<Plugin
     let keyword_clone = keyword.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
         let mut out = Vec::new();
         for (dir, plugin_name) in plugins {
             let Ok(p) = crate::plugin::load_one(&dir) else {
@@ -825,6 +907,38 @@ pub async fn query_plugin(trigger: String, keyword: String) -> Result<Vec<Plugin
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+struct PluginRunPermit<'a> {
+    active: &'a AtomicUsize,
+}
+impl Drop for PluginRunPermit<'_> {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+#[cfg(test)]
+mod plugin_run_limit_tests {
+    use super::*;
+
+    #[test]
+    fn caps_all_plugin_runs_at_the_configured_limit() {
+        let active = AtomicUsize::new(0);
+        let mut permits = Vec::new();
+        for _ in 0..MAX_CONCURRENT_PLUGIN_RUNS {
+            permits.push(try_acquire_plugin_run(&active, MAX_CONCURRENT_PLUGIN_RUNS).unwrap());
+        }
+        assert!(try_acquire_plugin_run(&active, MAX_CONCURRENT_PLUGIN_RUNS).is_none());
+        assert_eq!(active.load(Ordering::Acquire), MAX_CONCURRENT_PLUGIN_RUNS);
+        drop(permits.pop());
+        assert_eq!(active.load(Ordering::Acquire), MAX_CONCURRENT_PLUGIN_RUNS - 1);
+        let replacement = try_acquire_plugin_run(&active, MAX_CONCURRENT_PLUGIN_RUNS).unwrap();
+        assert_eq!(active.load(Ordering::Acquire), MAX_CONCURRENT_PLUGIN_RUNS);
+        drop(permits);
+        drop(replacement);
+        assert_eq!(active.load(Ordering::Acquire), 0);
+    }
 }
 
 /// 判断一条插件结果是否值得复制。
@@ -901,8 +1015,10 @@ pub async fn invoke_plugin(
         .flat_map(|d| crate::plugin::scan(d))
         .find(|p| p.manifest.name == plugin || p.manifest.id == plugin)
         .ok_or_else(|| format!("找不到插件 {plugin}"))?;
+    let permit = acquire_plugin_run()?;
 
     tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
         let action = crate::plugin::WoxAction {
             method: method.clone(),
             parameters,

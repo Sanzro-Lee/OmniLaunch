@@ -43,6 +43,9 @@ NAME="OmniLaunch $VERSION"
 WIN_ZIP="$ROOT/dist/OmniLaunch-$VERSION-windows-x64.zip"
 MAC_ZIP="$ROOT/dist/OmniLaunch-$VERSION-macos-arm64.zip"
 MAC_DMG="$ROOT/dist/OmniLaunch-$VERSION-macos-arm64.dmg"
+WIN_UPDATER="$ROOT/dist/OmniLaunch-windows-x86_64-nsis.exe"
+MAC_UPDATER="$ROOT/dist/OmniLaunch-darwin-aarch64.app.tar.gz"
+UPDATER_MANIFEST="$ROOT/dist/latest.json"
 
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[失败]\033[0m %s\n' "$*" >&2; exit 1; }
@@ -54,6 +57,11 @@ TOKEN="${1:-${GH_TOKEN:-}}"
 
 [ -f "$WIN_ZIP" ] || die "找不到 Windows 包: $WIN_ZIP"
 [ -f "$MAC_ZIP" ] || die "找不到 macOS 包: $MAC_ZIP"
+[ -f "$WIN_UPDATER" ] || die "缺少已签名 Windows updater 包。运行 scripts/package_windows.py 并设置 TAURI_SIGNING_PRIVATE_KEY_PATH"
+[ -f "$WIN_UPDATER.sig" ] || die "缺少 Windows updater 签名"
+[ -f "$MAC_UPDATER" ] || die "缺少 macOS updater tarball。运行 scripts/package_macos.sh 并设置 TAURI_SIGNING_PRIVATE_KEY_PATH"
+[ -f "$MAC_UPDATER.sig" ] || die "缺少 macOS updater 签名"
+python3 "$ROOT/scripts/generate_updater_manifest.py" "$ROOT/dist" "$VERSION"
 
 # dmg 可选:macOS 用户更习惯拖 app,但 zip 也能用。
 # 没有 dmg 就只发 zip,不阻断发布。
@@ -150,6 +158,9 @@ upload() {
 say "上传安装包"
 upload "$WIN_ZIP"
 upload "$MAC_ZIP"
+upload "$WIN_UPDATER"
+upload "$MAC_UPDATER"
+upload "$UPDATER_MANIFEST"
 [ -f "$MAC_DMG" ] && upload "$MAC_DMG"
 
 true

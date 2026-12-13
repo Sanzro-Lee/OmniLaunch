@@ -209,6 +209,8 @@ pub enum IndexDelta {
     Created(RawEntry),
     Deleted { path: String },
     Renamed { from: String, to: RawEntry },
+    /// Filesystem change was observed but its path needs a backend rescan to resolve.
+    Reconcile,
 }
 
 /// 内存文件索引。
@@ -544,6 +546,7 @@ impl FileIndex {
                 inner.push(to);
                 true
             }
+            IndexDelta::Reconcile => false,
         }
     }
 

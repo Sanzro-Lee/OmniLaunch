@@ -100,13 +100,13 @@ function render() {
     let icon;
     if (r.kind === "calc") {
       icon = { cls: r.calcError ? "exe" : "calc", text: r.calcError ? "!" : "=" };
-    } else if (r.kind === "plugin") {
-      icon = { cls: "plugin", text: "P" };
+    } else if (r.kind === "plugin" || r.kind === "clipboard") {
+      icon = { cls: "plugin", text: r.kind === "clipboard" ? "C" : "P" };
     } else {
       icon = fileIcon(r.title, r.is_dir);
     }
     // 计算/插件结果没有真实文件图标,不要发起 Shell 提取
-    const iconPath = r.kind === "calc" || r.kind === "plugin" ? "" : r.path;
+    const iconPath = r.kind === "calc" || r.kind === "plugin" || r.kind === "clipboard" ? "" : r.path;
 
     // 图标走真实 Shell 提取(图片/视频是内容缩略图),
     // 拿不到时回落到几何符号。
@@ -492,6 +492,16 @@ async function openSelected(reveal) {
     return;
   }
 
+  if (r.kind === "clipboard") {
+    try {
+      await invoke("copy_clipboard_history", { text: r.clipboardText });
+      setStatus("已复制剪贴板历史项");
+    } catch (e) {
+      setStatus(`复制失败:${e}`);
+    }
+    return;
+  }
+
   if (r.kind === "plugin") {
     // 优先复制。翻译类插件的结果(译文)就是用户想要的东西,
     // 按回车直接进剪贴板 —— 不用再选中、Ctrl+C。
@@ -719,6 +729,25 @@ listen("index:progress", (e) => {
 
 listen("launcher:should-hide", () => {
   invoke("hide_launcher").catch(() => {});
+});
+
+listen("clipboard:open", async () => {
+  try {
+    const history = await invoke("get_clipboard_history");
+    state.query = "";
+    el.q.value = "";
+    state.results = history.map((text) => ({
+      kind: "clipboard", title: text.replace(/\s+/g, " ").slice(0, 180),
+      subtitle: "剪贴板历史 · 回车复制", clipboardText: text,
+      source: "clipboard", size: 0, is_dir: false, spans: [],
+    }));
+    state.selected = 0;
+    render();
+    if (!history.length) el.results.innerHTML = '<li class="empty">剪贴板历史为空</li>';
+    el.q.focus();
+  } catch (e) {
+    setStatus(`读取剪贴板历史失败:${e}`);
+  }
 });
 
 /* ---------------- 启动 ---------------- */

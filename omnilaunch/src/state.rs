@@ -27,9 +27,16 @@ fn now_ms() -> i64 {
 use crate::platform;
 
 pub struct AppState {
-    pub config: RwLock<Config>,
+    pub clipboard_history: RwLock<std::collections::VecDeque<String>>,
+    pub config: Arc<RwLock<Config>>,
     pub index: Arc<FileIndex>,
+    pub apps: Arc<FileIndex>,
     pub engine: SearchEngine,
+    /// Serializes initial builds, watcher reconciliations, and timer refreshes.
+    index_refresh_lock: Arc<Mutex<()>>,
+    /// Shared throttle for native watcher callbacks, including callbacks left
+    /// alive while configured roots are rebuilt.
+    last_index_reconcile: Arc<Mutex<std::time::Instant>>,
     /// true = 当前是「弹出式启动器」;false = 用户主动打开了设置页
     panel_mode: AtomicBool,
     /// 最近一次 `show_launcher` 的时刻(Unix 毫秒)。
@@ -59,14 +66,22 @@ impl AppState {
     pub fn new(config: Config) -> anyhow::Result<Self> {
         let index_cfg = config.to_index_config();
         let index = Arc::new(FileIndex::new(index_cfg));
+        let apps = Arc::new(FileIndex::new(omnilaunch_core::index::IndexConfig::default()));
+        apps.rebuild(platform::scan_applications());
         let engine = SearchEngine::new(SearchConfig {
             pinyin_initials: config.general.pinyin_search,
             ..Default::default()
         });
         Ok(Self {
-            config: RwLock::new(config),
+            clipboard_history: RwLock::new(std::collections::VecDeque::new()),
+            config: Arc::new(RwLock::new(config)),
             index,
+            apps,
             engine,
+            index_refresh_lock: Arc::new(Mutex::new(())),
+            last_index_reconcile: Arc::new(Mutex::new(
+                std::time::Instant::now() - std::time::Duration::from_secs(10),
+            )),
             // 初始为 false:窗口启动时不可见,谈不上作为启动器弹出。
             // show_launcher 拿到焦点后才置 true。
             panel_mode: AtomicBool::new(false),
@@ -103,10 +118,58 @@ impl AppState {
         &self,
         progress: &dyn Fn(&str),
     ) -> anyhow::Result<()> {
+        let _refresh_guard = self.index_refresh_lock.lock();
+        self.build_index_locked(progress)
+    }
+
+    fn build_index_locked(&self, progress: &dyn Fn(&str)) -> anyhow::Result<()> {
         let cfg = self.config.read().to_index_config();
         let backend = platform::best_backend();
         *self.backend.write() = backend.name().to_string();
         log::info!("使用索引后端: {} (可用: {})", backend.name(), backend.is_available());
+
+        // Begin watching before cache restore or a full scan. Events that arrive
+        // while the index lock is held are reconciled immediately afterward.
+        let sink_index = self.index.clone();
+        let reconcile_backend = platform::best_backend();
+        let reconcile_config = self.config.clone();
+        let reconcile_lock = self.index_refresh_lock.clone();
+        let last_reconcile = self.last_index_reconcile.clone();
+        if let Err(e) = backend.watch(
+            &cfg,
+            Box::new(move |delta| {
+                let _refresh_guard = reconcile_lock.lock();
+                match delta {
+                    omnilaunch_core::index::IndexDelta::Reconcile => {
+                        {
+                            let mut last = last_reconcile.lock();
+                            if last.elapsed() < std::time::Duration::from_secs(5) { return; }
+                            *last = std::time::Instant::now();
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(750));
+                        let reconcile_cfg = reconcile_config.read().to_index_config();
+                        match reconcile_backend.full_scan(&reconcile_cfg) {
+                            Ok(raw) if !raw.is_empty() => {
+                                sink_index.rebuild(raw.clone());
+                                let fp = index_cache::fingerprint(
+                                    &reconcile_cfg.roots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+                                    &reconcile_cfg.exclude_dirs,
+                                    reconcile_cfg.include_hidden,
+                                );
+                                if let Err(e) = index_cache::save(&index_cache::cache_path(), &raw, fp) {
+                                    log::warn!("USN 触发的索引缓存更新失败: {e}");
+                                }
+                            }
+                            Ok(_) => log::warn!("USN 触发扫描返回空结果，保留当前索引"),
+                            Err(e) => log::warn!("USN 触发索引扫描失败: {e}"),
+                        }
+                    }
+                    delta => { sink_index.apply_delta(delta); }
+                }
+            }),
+        ) {
+            log::warn!("增量监听启动失败(搜索仍可用): {e}");
+        }
 
         let fp = index_cache::fingerprint(
             &cfg.roots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
@@ -185,16 +248,6 @@ impl AppState {
 
         progress("完成");
 
-        // 启动增量监听。失败不影响搜索,只影响实时性。
-        let sink_index = self.index.clone();
-        if let Err(e) = backend.watch(
-            &cfg,
-            Box::new(move |delta| {
-                sink_index.apply_delta(delta);
-            }),
-        ) {
-            log::warn!("增量监听启动失败(搜索仍可用): {e}");
-        }
         Ok(())
     }
 
@@ -203,9 +256,10 @@ impl AppState {
         &self,
         progress: &dyn Fn(&str),
     ) -> anyhow::Result<()> {
+        let _refresh_guard = self.index_refresh_lock.lock();
         // 先删缓存,保证 build 一定走全量扫描分支
         let _ = index_cache::invalidate(&index_cache::cache_path());
-        self.build_index_with_progress(progress)
+        self.build_index_locked(progress)
     }
 
     pub fn build_index(&self) -> anyhow::Result<()> {
@@ -214,6 +268,26 @@ impl AppState {
 
     pub fn rebuild_index(&self) -> anyhow::Result<()> {
         self.build_index()
+    }
+
+    /// Re-scan configured roots and replace the in-memory index and cache.
+    pub fn refresh_index(&self) -> anyhow::Result<()> {
+        let _refresh_guard = self.index_refresh_lock.lock();
+        let cfg = self.config.read().to_index_config();
+        let backend = platform::best_backend();
+        let raw = backend.full_scan(&cfg)?;
+        if raw.is_empty() {
+            anyhow::bail!("索引刷新返回空结果，保留现有索引");
+        }
+        self.index.rebuild(raw.clone());
+        let fp = index_cache::fingerprint(
+            &cfg.roots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            &cfg.exclude_dirs,
+            cfg.include_hidden,
+        );
+        index_cache::save(&index_cache::cache_path(), &raw, fp)?;
+        self.apps.rebuild(platform::scan_applications());
+        Ok(())
     }
 
     /// 索引统计。

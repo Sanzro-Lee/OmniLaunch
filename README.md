@@ -831,7 +831,7 @@ OmniLaunch 是**自包含**的。不需要安装或运行 Wox、Everything、Cap
 | 能力 | Wox / Everything / CapsLock+ 的做法 | OmniLaunch 的做法 |
 |---|---|---|
 | 文件索引 | Everything 常驻服务建 NTFS 索引 | 自己遍历 + 落盘缓存 + USN 增量 |
-| 搜索 | 查 Everything 的 IPC | 自建倒排索引 + 模糊匹配 |
+| 搜索 | Everything IPC | 自建倒排索引优先，Windows 索引未命中时可选调用 Everything IPC |
 | 全局热键 | Wox 自己注册 | `RegisterHotKey` 自建 |
 | CapsLock 层 | CapsLock+ 装钩子 | `SetWindowsHookExW(WH_KEYBOARD_LL)` 自建 |
 
@@ -856,12 +856,18 @@ USN watcher 启动,监听根: ["C://", "D://"]
 - 被杀软拦消息、被关掉、被卸载,都会连带把功能搞挂;
 - 每个用户机器上的 Everything 版本/配置都不同,问题无法复现。
 
-依赖是**单向**的:可以检测它在不在(仅用于日志),绝不在功能路径上调用。
-`omnilaunch/tests/no_external_deps.rs` 把这个约束钉成 6 条测试,
-包括"不得拉起非系统程序""后端选择必须确定""查询路径不得引用 Everything"。
+Everything 是可选后备，不是运行前置条件。没有它或 IPC 不可用时，OmniLaunch 继续使用自建索引。
+`omnilaunch/tests/no_external_deps.rs` 覆盖不拉起第三方程序、自建索引确定选择和 IPC 后备条件。
 
 白名单里只允许系统自带工具:`explorer` / `open` / `xdg-open`(在文件管理器中定位)
 和 `mdfind`(macOS 自带的 Spotlight CLI,系统组件)。
+
+### 自动更新
+
+设置 → 关于 → 检查更新会验证签名并在用户确认后安装。构建 updater 包前设置
+`TAURI_SIGNING_PRIVATE_KEY_PATH` 指向 Tauri 私钥。私钥不要提交到仓库，发布机应使用
+受保护的密钥存储。发布脚本只发布已签名的 Windows NSIS 与 macOS app 更新包，
+并生成 `latest.json`。此更新通道适用于 updater 已启用的安装包。
 
 ## 索引缓存
 
@@ -1129,11 +1135,11 @@ document.addEventListener("keydown", onKeyDown);       // 冒泡:再触发
 ## 里程碑
 
 - [x] **M1** 核心索引 + 搜索 + CAPSLOCK 状态机 + Windows 钩子
-- [ ] **M2** Everything IPC 完整回放窗口、USN Journal 读取循环
-- [ ] **M3** 插件运行时(进程外 + 超时 + 并发)
-- [ ] **M4** Wox Python 插件兼容层
-- [ ] **M5** 剪贴板历史、应用启动器(扫描 Start Menu / .app / .desktop)
-- [ ] **M6** 开机自启、自动更新
+- [x] **M2** Everything IPC 查询回放、USN Journal 监听与索引协调刷新
+- [x] **M3** 插件独立进程、超时控制与全局并发限制
+- [x] **M4** 内置 Wox Python 兼容运行时
+- [x] **M5** 剪贴板历史、跨平台应用扫描与启动
+- [x] **M6** 开机自启设置、签名更新检查与安装
 
 ---
 

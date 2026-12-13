@@ -2,13 +2,11 @@
 //!
 //! 核心库只定义 [`IndexBackend`] 契约,这里按平台选实现并做能力探测:
 //!
-//! - Windows:优先 Everything SDK(若已安装,拿到的是 Everything 已建好的索引,
-//!   零遍历成本),否则退化到原生 MFT / 目录遍历 + USN Journal 增量。
+//! - Windows:原生目录遍历 + USN Journal 增量,Everything IPC 仅用于未命中回退。
 //! - macOS:优先 Spotlight(`mdfind` 批量取全量),否则退化为目录遍历 + FSEvents。
 //! - Linux:优先 `locate` 数据库(mlocate/plocate),否则退化为目录遍历 + inotify。
 //!
-//! 降级顺序是刻意设计的:**用系统已有的索引,而不是自己再建一份**。
-//! 这是让首次启动从「几分钟」变成「两秒」的关键。
+//! 自建索引提供跨平台一致行为,平台原生变更日志负责持续刷新。
 
 /// PNG 编码。平台无关 —— Windows 与 macOS 的图标提取共用。
 pub mod png;
@@ -17,6 +15,103 @@ use omnilaunch_core::index::{
     IndexBackend, IndexConfig, IndexDelta, RawEntry,
 };
 use omnilaunch_core::Result;
+
+/// Collect launchable applications independently from the configured file roots.
+pub fn scan_applications() -> Vec<RawEntry> {
+    #[cfg(windows)]
+    let roots = {
+        let mut v = Vec::new();
+        if let Some(p) = dirs::data_dir() { v.push(p.join("Microsoft/Windows/Start Menu/Programs")); }
+        if let Some(p) = dirs::data_local_dir() { v.push(p.join("Microsoft/Windows/Start Menu/Programs")); }
+        v
+    };
+    #[cfg(target_os = "macos")]
+    let roots = {
+        let mut v = vec![std::path::PathBuf::from("/Applications"), std::path::PathBuf::from("/System/Applications")];
+        if let Some(home) = dirs::home_dir() { v.push(home.join("Applications")); }
+        v
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let roots = {
+        let mut v = vec![std::path::PathBuf::from("/usr/share/applications"), std::path::PathBuf::from("/usr/local/share/applications")];
+        if let Some(home) = dirs::home_dir() { v.push(home.join(".local/share/applications")); }
+        v
+    };
+
+    scan_application_roots(&roots)
+}
+
+fn scan_application_roots(roots: &[std::path::PathBuf]) -> Vec<RawEntry> {
+    let mut entries = Vec::new();
+    for root in roots.iter().filter(|p| p.is_dir()) {
+        for entry in ignore::WalkBuilder::new(&root).hidden(false).max_depth(Some(5)).build().flatten() {
+            let path = entry.path();
+            let ext = path.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+            #[cfg(windows)]
+            let accepted = matches!(ext.as_str(), "lnk" | "url");
+            #[cfg(target_os = "macos")]
+            let accepted = path.is_dir() && path.file_name().and_then(|x| x.to_str()).is_some_and(|x| x.ends_with(".app"));
+            #[cfg(all(unix, not(target_os = "macos")))]
+            let accepted = ext == "desktop";
+            if !accepted { continue; }
+
+            #[cfg(all(unix, not(target_os = "macos")))]
+            let name = desktop_name(path).unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            #[cfg(not(all(unix, not(target_os = "macos"))))]
+            let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+
+            let parent = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+            entries.push(RawEntry { name, parent, path: path.display().to_string(), size: 0, is_dir: path.is_dir(), mtime: 0 });
+        }
+    }
+    entries
+}
+
+#[cfg(test)]
+mod application_scan_tests {
+    use super::*;
+
+    #[test]
+    fn application_scan_finds_platform_launchers() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("omnilaunch-app-scan-{nonce}"));
+        std::fs::create_dir_all(&root).unwrap();
+        #[cfg(windows)]
+        let launcher = root.join("Sample.lnk");
+        #[cfg(target_os = "macos")]
+        let launcher = root.join("Sample.app");
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let launcher = root.join("sample.desktop");
+
+        #[cfg(target_os = "macos")]
+        std::fs::create_dir_all(&launcher).unwrap();
+        #[cfg(not(target_os = "macos"))]
+        std::fs::write(&launcher, "[Desktop Entry]\nName=Sample\nType=Application\n").unwrap();
+
+        let entries = scan_application_roots(std::slice::from_ref(&root));
+        assert!(entries.iter().any(|entry| entry.path == launcher.display().to_string()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn desktop_name(path: &std::path::Path) -> Option<String> {
+    let contents = std::fs::read_to_string(path).ok()?;
+    let mut in_entry = false;
+    let mut name = None;
+    let mut hidden = false;
+    for line in contents.lines() {
+        if line.starts_with('[') { in_entry = line == "[Desktop Entry]"; continue; }
+        if !in_entry { continue; }
+        if let Some(v) = line.strip_prefix("Name=") { name = Some(v.to_string()); }
+        if line == "NoDisplay=true" || line == "Hidden=true" { hidden = true; }
+        if line == "Type=Link" { return None; }
+    }
+    if hidden { None } else { name.filter(|n| !n.trim().is_empty()) }
+}
 
 #[cfg(target_os = "windows")]
 pub mod windows_icons;
@@ -199,10 +294,8 @@ impl IndexBackend for WalkBackend {
 ///
 /// ## 为什么 Everything 不做主力后端
 ///
-/// 能探测到 Everything 正在运行,不代表能借到它的索引:完整查询需要在
-/// Everything 进程里分配一块共享内存并回放 `EVERYTHING_IPC_LIST2`,
-/// 这需要 `EVERYTHING_IPC_QUERY2` 配合 `reply_hwnd`(我们要注册一个回放窗口)。
-/// 这套握手在里程碑 2 才完整实现。
+/// Everything 仅作为自建索引未命中时的可选搜索后备。查询通过
+/// `EVERYTHING_IPC_QUERY2` 注册回放窗口并解析 `EVERYTHING_IPC_LIST2`。
 ///
 /// 更重要的是:**依赖一个外部进程做核心能力是脆弱的**——
 /// 用户关了 Everything、升级版本改了协议、被杀软拦了消息,搜索就直接不可用。
@@ -213,13 +306,8 @@ pub fn best_backend() -> Box<dyn IndexBackend> {
     {
         // 只做一次探测,用于日志与「关于」页展示。
         //
-        // 注意措辞:**不要写"可用作查询加速"**。
-        // 查询路径完全走自建索引,从不调用 Everything 的 IPC,
-        // 写"加速"会让维护者误以为两者有联动,进而去找不存在的代码。
         if crate::platform::windows::EverythingBackend::detect().is_some() {
-            log::info!(
-                "环境中有 Everything 在运行;OmniLaunch 不使用它(索引与查询均自建)"
-            );
+            log::info!("检测到 Everything，索引未命中时可通过 IPC 查询");
         }
         log::info!("索引后端: Windows 原生遍历 + USN Journal 增量");
         return Box::new(windows::NativeWindowsBackend::default());
@@ -247,4 +335,26 @@ pub fn best_backend() -> Box<dyn IndexBackend> {
 
     #[allow(unreachable_code)]
     Box::new(WalkBackend::default())
+}
+
+/// Query Everything over IPC when its process is available. This is an optional
+/// fallback for misses in OmniLaunch's own index.
+#[cfg(target_os = "windows")]
+pub fn everything_query(query: &str, limit: u32) -> Result<Vec<RawEntry>> {
+    use omnilaunch_core::Error;
+    let backend = windows::EverythingBackend::detect()
+        .ok_or_else(|| Error::BackendUnavailable("Everything 未运行".into()))?;
+    let paths = backend.query_paths(query, limit)?;
+    Ok(paths.into_iter().filter_map(|path| {
+        let p = std::path::PathBuf::from(&path);
+        let metadata = std::fs::metadata(&p).ok();
+        let name = p.file_name()?.to_string_lossy().into_owned();
+        let parent = p.parent().map(|v| v.display().to_string()).unwrap_or_default();
+        Some(RawEntry {
+            name, parent, path,
+            size: metadata.as_ref().map(|m| m.len()).unwrap_or(0),
+            is_dir: metadata.as_ref().is_some_and(|m| m.is_dir()),
+            mtime: metadata.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0),
+        })
+    }).collect())
 }

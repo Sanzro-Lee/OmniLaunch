@@ -9,7 +9,7 @@
 //! 设计原则:**两者独立**,CapsLock 层挂了不影响 `Alt+Space`。
 //! 否则 mac 用户一给权限就能用,没给就整个软件不可用,体验极差。
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use omnilaunch_core::Error;
@@ -81,6 +81,24 @@ pub fn register_global(app: &AppHandle) -> anyhow::Result<()> {
                 }
             }
         }
+    }
+
+    let clipboard_hotkey = app
+        .try_state::<std::sync::Arc<crate::state::AppState>>()
+        .map(|s| s.config.read().hotkeys.clipboard_history.clone())
+        .unwrap_or_else(|| "Alt+Shift+V".to_string());
+    if let Some(clipboard_shortcut) = parse_shortcut(&clipboard_hotkey) {
+        let h = app.clone();
+        if let Err(e) = plugin.on_shortcut(clipboard_shortcut, move |_app, _sc, event| {
+            if event.state() == ShortcutState::Pressed {
+                crate::show_launcher(&h);
+                let _ = h.emit("clipboard:open", ());
+            }
+        }) {
+            log::warn!("剪贴板热键 {clipboard_hotkey} 注册失败: {e}");
+        }
+    } else {
+        log::warn!("无法解析剪贴板热键 `{clipboard_hotkey}`");
     }
     Ok(())
 }

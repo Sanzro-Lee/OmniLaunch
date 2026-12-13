@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import os
+import glob
 import shutil
 import subprocess
 import sys
@@ -115,6 +116,7 @@ CapsLock 层:
 
 def build() -> None:
     print(f"[1/3] 用 {TOOLCHAIN} 编译 release…")
+    os.makedirs(os.path.join(ROOT, "dist"), exist_ok=True)
     r = subprocess.run(
         ["cargo", f"+{TOOLCHAIN}", "build", "-p", "omnilaunch", "--release"],
         cwd=ROOT,
@@ -123,6 +125,23 @@ def build() -> None:
         sys.exit("编译失败")
     if not os.path.exists(EXE):
         sys.exit(f"找不到产物: {EXE}")
+    print("[1b/3] 生成 NSIS 更新安装包…")
+    r = subprocess.run(
+        ["cargo", "+" + TOOLCHAIN, "tauri", "build", "--target", "x86_64-pc-windows-msvc", "--bundles", "nsis", "--ci"],
+        cwd=ROOT,
+        env={**os.environ, **({"TAURI_SIGNING_PRIVATE_KEY": os.environ["TAURI_SIGNING_PRIVATE_KEY_PATH"]} if os.environ.get("TAURI_SIGNING_PRIVATE_KEY_PATH") else {})},
+    )
+    if r.returncode != 0:
+        sys.exit("NSIS 更新安装包构建失败")
+    updater_archives = glob.glob(os.path.join(ROOT, "target", "x86_64-pc-windows-msvc", "release", "bundle", "nsis", "*-setup.exe"))
+    if not updater_archives:
+        sys.exit("Tauri 未生成 NSIS updater 安装包")
+    updater = max(updater_archives, key=os.path.getmtime)
+    signature = updater + ".sig"
+    if not os.path.isfile(signature):
+        sys.exit("NSIS updater 安装包未签名，请设置 TAURI_SIGNING_PRIVATE_KEY_PATH")
+    shutil.copy2(updater, os.path.join(ROOT, "dist", "OmniLaunch-windows-x86_64-nsis.exe"))
+    shutil.copy2(signature, os.path.join(ROOT, "dist", "OmniLaunch-windows-x86_64-nsis.exe.sig"))
 
 
 def package() -> None:

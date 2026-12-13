@@ -116,7 +116,7 @@ impl Default for General {
             language: "auto".into(),
             max_results: 30,
             search_debounce_ms: 25,
-            launch_at_login: false,
+            launch_at_login: true,
             show_tray: true,
             pinyin_search: true,
         }
@@ -220,7 +220,7 @@ impl Default for ClipboardSection {
 }
 
 /// 当前配置结构版本。
-pub const CURRENT_CONFIG_VERSION: u32 = 4;
+pub const CURRENT_CONFIG_VERSION: u32 = 5;
 
 impl Config {
     /// 把旧版本配置迁移到当前版本。
@@ -343,6 +343,12 @@ impl Config {
             self.caps.bindings.insert(".".into(), "pagedown".into());
         }
 
+        if self.config_version < 5 {
+            // 开机启动选项此前未在设置页暴露且默认关闭。升级时启用，
+            // 用户之后仍可在设置页主动关闭。
+            self.general.launch_at_login = true;
+        }
+
         self.config_version = CURRENT_CONFIG_VERSION;
     }
 
@@ -438,6 +444,21 @@ mod tests {
         let back: Config = toml::from_str(&s).unwrap();
         assert_eq!(back.hotkeys.open_launcher, "Alt+Space");
         assert_eq!(back.caps.tap_timeout_ms, 350);
+    }
+
+    #[test]
+    fn migration_enables_login_start_and_preserves_newer_user_choice() {
+        let mut upgraded = Config::default();
+        upgraded.config_version = 4;
+        upgraded.general.launch_at_login = false;
+        upgraded.migrate();
+        assert!(upgraded.general.launch_at_login);
+        assert_eq!(upgraded.config_version, CURRENT_CONFIG_VERSION);
+
+        let mut current = Config::default();
+        current.general.launch_at_login = false;
+        current.migrate();
+        assert!(!current.general.launch_at_login);
     }
 
     /// v2 配置必须被迁移到光标优先的绑定。

@@ -42,6 +42,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // 必须在 setup 里调用 global_shortcut() 之前注册插件,否则
         // `state() called before manage()` panic。
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -69,6 +71,37 @@ pub fn run() {
             let state = Arc::new(AppState::new(cfg)?);
             app.manage(state.clone());
 
+            if state.config.read().clipboard.enabled {
+                let st = state.clone();
+                std::thread::Builder::new().name("omnilaunch-clipboard".into()).spawn(move || {
+                    let mut last = String::new();
+                    loop {
+                        if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                            if let Ok(text) = clipboard.get_text() {
+                                if !text.is_empty() && text != last {
+                                    last = text.clone();
+                                    let limit = st.config.read().clipboard.max_items.max(1);
+                                    let mut history = st.clipboard_history.write();
+                                    history.push_front(text);
+                                    history.truncate(limit);
+                                }
+                            }
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(800));
+                    }
+                })?;
+            }
+
+            // Align the OS login entry with the persisted preference on every launch.
+            use tauri_plugin_autostart::ManagerExt;
+            if state.config.read().general.launch_at_login {
+                if let Err(e) = app.autolaunch().enable() {
+                    log::warn!("启用开机自启失败: {e}");
+                }
+            } else if let Err(e) = app.autolaunch().disable() {
+                log::debug!("清理开机自启项失败: {e}");
+            }
+
             // ---- 2. 索引构建(后台,不阻塞首帧)----
             {
                 let st = state.clone();
@@ -86,6 +119,23 @@ pub fn run() {
                             return;
                         }
                         let _ = h.emit("index:ready", st.stats());
+                    })?;
+            }
+
+            // Periodic reconciliation keeps changes visible on every platform
+            // and repairs events missed by native watchers, including USN Journal.
+            {
+                let st = state.clone();
+                let h = handle.clone();
+                std::thread::Builder::new()
+                    .name("omnilaunch-index-refresh".into())
+                    .spawn(move || loop {
+                        let interval = st.config.read().index.watch_interval_ms.max(30_000);
+                        std::thread::sleep(std::time::Duration::from_millis(interval));
+                        match st.refresh_index() {
+                            Ok(()) => { let _ = h.emit("index:ready", st.stats()); }
+                            Err(e) => log::warn!("后台索引刷新失败: {e}"),
+                        }
                     })?;
             }
 
@@ -197,6 +247,10 @@ pub fn run() {
             commands::open_result,
             commands::reveal_in_folder,
             commands::get_stats,
+            commands::get_clipboard_history,
+            commands::copy_clipboard_history,
+            commands::check_for_updates,
+            commands::install_update,
             commands::rebuild_index,
             commands::get_config,
             commands::save_config,

@@ -51,6 +51,7 @@
           </p>
         </div>
         <label class="check"><input type="checkbox" id="include-hidden" /> 索引隐藏文件(推荐开启,否则搜不到 <code>.env</code>)</label>
+        <label class="check"><input type="checkbox" id="launch-at-login" /> 登录系统时自动启动 OmniLaunch</label>
 
         <div class="action-row">
           <button class="btn primary" id="save-index">保存并重建</button>
@@ -151,6 +152,10 @@
       <!-- 关于 -->
       <section class="tab-body" data-body="about" hidden>
         <dl class="about" id="about-list"></dl>
+        <div class="action-row">
+          <button class="btn primary" id="check-updates">检查更新</button>
+          <span class="inline-status" id="update-status"></span>
+        </div>
         <div class="action-row">
           <button class="btn" id="open-config">打开配置文件位置</button>
         </div>

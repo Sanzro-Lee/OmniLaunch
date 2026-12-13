@@ -87,6 +87,7 @@ async function loadIndex() {
     document.getElementById("roots").value = (cfg.index.roots || []).join("\n");
     document.getElementById("excludes").value = (cfg.index.exclude_dirs || []).join("\n");
     document.getElementById("include-hidden").checked = !!cfg.index.include_hidden;
+    document.getElementById("launch-at-login").checked = !!cfg.general.launch_at_login;
   } catch (e) {
     status("rebuild-status", `读取失败:${e}`, "err");
   }
@@ -116,6 +117,7 @@ document.getElementById("save-index").addEventListener("click", async (e) => {
     cfg.index.roots = splitLines(document.getElementById("roots").value);
     cfg.index.exclude_dirs = splitLines(document.getElementById("excludes").value);
     cfg.index.include_hidden = document.getElementById("include-hidden").checked;
+    cfg.general.launch_at_login = document.getElementById("launch-at-login").checked;
     await invoke("save_config", { config: cfg });
 
     status("save-status", "已保存,正在重建索引…");
@@ -239,6 +241,30 @@ document.getElementById("open-config").addEventListener("click", async () => {
     await invoke("reveal_in_folder", { path: dir });
   } catch (e) {
     status("about-list", `失败:${e}`, "err");
+  }
+});
+
+document.getElementById("check-updates").addEventListener("click", async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  status("update-status", "正在检查…");
+  try {
+    const version = await invoke("check_for_updates");
+    if (!version) {
+      status("update-status", "当前已是最新版本", "ok");
+      return;
+    }
+    if (!window.confirm(`发现 OmniLaunch ${version}，现在下载并安装吗？`)) {
+      status("update-status", `发现版本 ${version}`);
+      return;
+    }
+    status("update-status", "正在下载并安装…");
+    await invoke("install_update", { expectedVersion: version });
+    status("update-status", "更新已安装，请重新启动应用", "ok");
+  } catch (err) {
+    status("update-status", `更新失败:${err}`, "err");
+  } finally {
+    button.disabled = false;
   }
 });
 

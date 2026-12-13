@@ -59,6 +59,7 @@ const SYSTEM_BINARIES: &[&str] = &[
     "explorer",
     "open",
     "xdg-open",
+    "gio",
     // macOS 系统组件
     "mdfind",
     "mdutil",
@@ -190,21 +191,17 @@ fn wox_dir_is_optional() {
     }
 }
 
-/// 不得按名称查找第三方启动器的窗口来发送 IPC。
-///
-/// Everything 的 SDK 通过 `FindWindowW(WNDCLASS)` 拿它的窗口句柄。
-/// 检测它是可以的,但**查询路径不得使用**。
+/// Everything IPC 是可选搜索后备，必须只在自建索引未命中后调用。
 #[test]
-fn everything_backend_is_not_on_query_path() {
-    // 后端的构造与选择逻辑里不该出现 Everything
+fn everything_ipc_is_optional_query_fallback() {
     let cmd = read("src/commands.rs");
     assert!(
-        !cmd.contains("Everything"),
-        "commands.rs(搜索命令入口)不应引用 Everything"
+        cmd.contains("results.is_empty()") && cmd.contains("everything_query"),
+        "Everything IPC 应只在自建索引无结果时作为后备"
     );
 
     let state = read("src/state.rs");
-    // state.rs 里只允许在注释中出现(说明后端名称展示)
+    // 状态层不应直接耦合 Everything 的窗口协议。
     for (i, line) in state.lines().enumerate() {
         let t = line.trim_start();
         if t.starts_with("//") {

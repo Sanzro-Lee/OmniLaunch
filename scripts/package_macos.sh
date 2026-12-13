@@ -255,6 +255,17 @@ ZIP_NAME="$APP_NAME-$VERSION-macos-$([ "$UNIVERSAL" = "1" ] && echo universal ||
 rm -f "$ZIP_NAME"
 # ditto 保留资源分支和权限,macOS 分发必须用它(cp/zip 会丢属性)
 ditto -c -k --sequesterRsrc --keepParent "$APP_NAME.app" "$ZIP_NAME"
+# Tauri updater consumes a signed tarball containing the .app bundle.
+UPDATE_ARCH="$HOST_ARCH"
+[ "$UPDATE_ARCH" = "arm64" ] && UPDATE_ARCH="aarch64"
+UPDATE_ARCHIVE="$DIST/OmniLaunch-darwin-$UPDATE_ARCH.app.tar.gz"
+tar -czf "$UPDATE_ARCHIVE" "$APP_NAME.app"
+if [ -n "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]; then
+  cargo tauri signer sign --private-key-path "$TAURI_SIGNING_PRIVATE_KEY_PATH" \
+    --app-version "$VERSION" "$UPDATE_ARCHIVE"
+else
+  warn "未设置 TAURI_SIGNING_PRIVATE_KEY_PATH,自动更新包不会生成"
+fi
 cd "$ROOT"
 
 SIZE=$(du -sh "$APP" | cut -f1)
