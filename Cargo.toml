@@ -3,11 +3,11 @@ resolver = "2"
 members = ["omnilaunch-core", "omnilaunch"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.77"
 license = "MIT"
-repository = "https://example.com/omnilaunch"
+repository = "https://github.com/Sanzro-Lee/OmniLaunch"
 
 [workspace.dependencies]
 anyhow = "1.0"

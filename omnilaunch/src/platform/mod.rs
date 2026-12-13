@@ -22,7 +22,9 @@ pub fn scan_applications() -> Vec<RawEntry> {
     let roots = {
         let mut v = Vec::new();
         if let Some(p) = dirs::data_dir() { v.push(p.join("Microsoft/Windows/Start Menu/Programs")); }
-        if let Some(p) = dirs::data_local_dir() { v.push(p.join("Microsoft/Windows/Start Menu/Programs")); }
+        if let Some(p) = std::env::var_os("ProgramData") {
+            v.push(std::path::PathBuf::from(p).join("Microsoft/Windows/Start Menu/Programs"));
+        }
         v
     };
     #[cfg(target_os = "macos")]
@@ -56,7 +58,7 @@ fn scan_application_roots(roots: &[std::path::PathBuf]) -> Vec<RawEntry> {
             if !accepted { continue; }
 
             #[cfg(all(unix, not(target_os = "macos")))]
-            let name = desktop_name(path).unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            let Some(name) = desktop_name(path) else { continue };
             #[cfg(not(all(unix, not(target_os = "macos"))))]
             let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
 

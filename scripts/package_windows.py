@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import os
-import glob
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -60,7 +60,8 @@ README = f"""OmniLaunch {VERSION} - Windows x64
 
 唤起:
   Alt+Space        唤出 / 隐藏搜索框
-  Ctrl+Esc         备选唤出键(Alt+Space 被占用时)
+  Ctrl+Alt+Space   备选唤出键(Alt+Space 被占用时)
+  Alt+Shift+V      打开文本剪贴板历史，回车复制
 
 搜索框内:
   Enter            打开选中的文件或目录
@@ -133,10 +134,9 @@ def build() -> None:
     )
     if r.returncode != 0:
         sys.exit("NSIS 更新安装包构建失败")
-    updater_archives = glob.glob(os.path.join(ROOT, "target", "x86_64-pc-windows-msvc", "release", "bundle", "nsis", "*-setup.exe"))
-    if not updater_archives:
+    updater = os.path.join(ROOT, "target", "x86_64-pc-windows-msvc", "release", "bundle", "nsis", f"OmniLaunch_{VERSION}_x64-setup.exe")
+    if not os.path.isfile(updater):
         sys.exit("Tauri 未生成 NSIS updater 安装包")
-    updater = max(updater_archives, key=os.path.getmtime)
     signature = updater + ".sig"
     if not os.path.isfile(signature):
         sys.exit("NSIS updater 安装包未签名，请设置 TAURI_SIGNING_PRIVATE_KEY_PATH")
@@ -153,9 +153,8 @@ def package() -> None:
     # 缺了的话所有 `from wox import Wox` 的插件都会 ModuleNotFoundError。
     runtime_src = os.path.join(ROOT, "omnilaunch", "runtime")
     runtime_dst = os.path.join(DIST, "runtime")
-    if os.path.isdir(runtime_dst):
-        shutil.rmtree(runtime_dst)
-    shutil.copytree(runtime_src, runtime_dst)
+    os.makedirs(runtime_dst, exist_ok=True)
+    shutil.copy2(os.path.join(runtime_src, "wox.py"), runtime_dst)
     with open(os.path.join(DIST, "README.txt"), "w", encoding="utf-8", newline="\r\n") as f:
         f.write(README)
 
@@ -164,8 +163,8 @@ def zipit() -> None:
     print("[3/3] 打 zip…")
     out = os.path.join(ROOT, "dist", f"OmniLaunch-{VERSION}-windows-x64.zip")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for name in os.listdir(DIST):
-            z.write(os.path.join(DIST, name), arcname=os.path.join("OmniLaunch", name))
+        for name in ("OmniLaunch.exe", "README.txt", "runtime/wox.py"):
+            z.write(Path(DIST) / name, arcname=f"OmniLaunch/{name}")
     size = os.path.getsize(out) / 1024 / 1024
     print(f"\n完成:\n  {DIST}\\OmniLaunch.exe  ({os.path.getsize(os.path.join(DIST,'OmniLaunch.exe'))/1024/1024:.1f} MB)")
     print(f"  {out}  ({size:.1f} MB)")

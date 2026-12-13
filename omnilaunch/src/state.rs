@@ -66,7 +66,12 @@ impl AppState {
     pub fn new(config: Config) -> anyhow::Result<Self> {
         let index_cfg = config.to_index_config();
         let index = Arc::new(FileIndex::new(index_cfg));
-        let apps = Arc::new(FileIndex::new(omnilaunch_core::index::IndexConfig::default()));
+        // The Start Menu itself lives under AppData or ProgramData, both
+        // excluded by the default file index. App discovery has its own roots.
+        let apps = Arc::new(FileIndex::new(omnilaunch_core::index::IndexConfig {
+            exclude_dirs: Vec::new(),
+            ..Default::default()
+        }));
         apps.rebuild(platform::scan_applications());
         let engine = SearchEngine::new(SearchConfig {
             pinyin_initials: config.general.pinyin_search,
