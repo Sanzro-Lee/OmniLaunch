@@ -2,11 +2,37 @@
 
 <img src="docs/assets/banner.png" alt="OmniLaunch — Wox / CapsLock+ / Everything / Alfred 四合一, macOS + Windows" width="100%">
 
-把 **Wox**(启动器)、**Everything**(秒搜全盘)、**CapsLock+**(键盘层)、**Alfred**(macOS 效率工具)合成一个跨平台软件。
+OmniLaunch 是一款用 Rust 和 Tauri 2 开发的桌面启动器。按 **Alt + Space** 搜文件、启动应用、计算算式或调用 Wox 插件。按住 CapsLock 还能用字母键移动光标。
 
-Windows / macOS / Linux 三平台,Rust + Tauri 2,单个二进制。
+**[下载最新版](https://github.com/Sanzro-Lee/OmniLaunch/releases/latest)** · [安装](#安装) · [快捷键](#快捷键) · [索引与自启动](#索引与自启动) · [Wox 插件](#wox-插件兼容) · [源码构建](#构建)
 
-**[⬇ 下载](../../releases)** · **[功能说明](#功能)** · **[插件兼容](#wox-插件兼容)**
+## 安装
+
+| 平台 | 下载与安装 |
+| --- | --- |
+| Windows x64 | [安装程序](https://github.com/Sanzro-Lee/OmniLaunch/releases/latest/download/OmniLaunch-windows-x86_64-nsis.exe) 支持后续应用内更新。也可从 [Releases](https://github.com/Sanzro-Lee/OmniLaunch/releases/latest) 下载 Windows ZIP，完整解压后运行 `OmniLaunch.exe`，保留同目录下的 `runtime`。 |
+| macOS Apple Silicon | 从 [Releases](https://github.com/Sanzro-Lee/OmniLaunch/releases/latest) 下载 macOS arm64 包，将 `OmniLaunch.app` 拖到“应用程序”。使用 CapsLock 组合键前，在“系统设置 → 隐私与安全性 → 辅助功能”中允许 OmniLaunch。 |
+| Linux | [从源码构建](#构建)。启动 `.desktop` 应用需要 `gio`，Wayland 下的键盘映射见下文。 |
+
+**从 v0.2.0 升级**时，请先从托盘退出旧版，再手动安装新版本。Windows 需要 WebView2 Runtime。macOS 包使用临时签名，未做 Apple 公证。
+
+## 快捷键
+
+| 默认按键 | 操作 |
+| --- | --- |
+| `Alt + Space` | 显示或收起启动器。若注册失败，尝试 `Ctrl + Alt + Space`。 |
+| `↑` / `↓`、`Enter` | 选择并打开结果，或复制计算结果。 |
+| `Tab`、`Esc` | 在文件管理器中定位，或收起窗口。 |
+| `Alt + Shift + V` | 打开文本剪贴板历史，选择后按回车复制。 |
+| `CapsLock + H/J/K/L` | 向左、下、上、右移动光标。按住可连续移动。 |
+
+## 索引与自启动
+
+- **登录后自动启动**默认开启。旧配置首次迁移到 v5 时也会开启。若要关闭，在托盘打开“设置 → 索引”，取消“登录系统时自动启动 OmniLaunch”，点击“保存并重建”。
+- **自动刷新**会在后台扫描并更新缓存。Windows 可读 NTFS USN Journal 时，文件变更会触发合并重扫。各平台还会定期重扫，间隔至少 30 秒，磁盘扫描本身也需要时间。需要立即刷新时，点“重建索引”。
+- **应用搜索**单独扫描 Windows 开始菜单、macOS 的 `.app` 和 Linux 的 `.desktop`。即使文件索引只选了一个工作目录，也能搜到已安装的应用。
+- **文本剪贴板历史**默认在本次运行的内存中保留最多 500 条，退出后清空。若经常复制敏感信息，可将配置文件中 `[clipboard]` 下的 `enabled` 设为 `false` 并重启。Windows 配置文件位于 `%APPDATA%\OmniLaunch\config.toml`，macOS 位于 `~/Library/Application Support/OmniLaunch/config.toml`。
+- **版本更新**可在“设置 → 关于 → 检查更新”中手动检查。确认后下载，程序会在安装前校验更新包签名。
 
 ---
 
@@ -42,13 +68,13 @@ Windows / macOS / Linux 三平台,Rust + Tauri 2,单个二进制。
 
 为什么不 SQLite:关系库对全表模糊匹配无能为力,`LIKE '%q%'` 走不了索引。
 
-**平台后端按「用系统已有的索引」优先排序**,这是让首次启动从几分钟变成两秒的关键:
+启动时优先恢复有效的本地缓存。需要新建或刷新索引时，各平台的数据来源如下。
 
-| 平台 | 首选 | 降级 | 增量 |
-|---|---|---|---|
-| Windows | Everything IPC(装了且在跑就直接借它的索引) | 目录遍历 | NTFS USN Journal |
-| macOS | Spotlight(`mdfind` + `-onlyin`) | 目录遍历 | FSEvents |
-| Linux | `plocate` / `locate` 数据库 | 目录遍历 | inotify |
+| 平台 | 数据来源 | 刷新方式 |
+|---|---|---|
+| Windows | 自建目录索引，搜索无结果时可选查询 Everything IPC | USN Journal 触发重扫及定期重扫 |
+| macOS | Spotlight 或目录遍历 | 定期重扫 |
+| Linux | `plocate` / `locate` 数据库或目录遍历 | 定期重扫，数据库模式受系统更新频率影响 |
 
 ### 2. Wox 的能力 —— 但热键和插件协议修好了
 
@@ -70,7 +96,7 @@ CapsLock 变成「Hyper 修饰键」,**短按仍然切换大小写**:
 - 按下时吞掉事件,启动 350 ms 定时器
 - 超时未松手 → 进入修饰模式,不产生任何输出
 - 超时前松手 → 补发一次 CapsLock(切换大小写)
-- 修饰模式下 `Caps+H/J/K/L` → 方向键,`Caps+W/E/R/T` → 窗口管理
+- 修饰模式下 `Caps+H/J/K/L` → 方向键，`Caps+F1/F2/F3/F4` → 窗口管理
 
 状态机 `omnilaunch/src/hotkey/caps_layer.rs` 是**纯逻辑、无 IO**,11 个单测覆盖了
 短按、长按、快速组合、注入防死循环、按键重复、单次触发等边界。
@@ -85,7 +111,7 @@ CapsLock 变成「Hyper 修饰键」,**短按仍然切换大小写**:
 |---|---|---|---|---|
 | 全局热键 `Alt+Space` | ✅ | ✅ | ✅ | ✅ |
 | 拦截并改写按键 | ✅ `WH_KEYBOARD_LL` | ✅ `CGEventTap` | ✅ `XRecord` | ❌ **不可能** |
-| 文件实时增量 | ✅ USN Journal | ✅ FSEvents | ✅ inotify | ✅ inotify |
+| 文件索引刷新 | USN + 定期重扫 | 定期重扫 | 定期重扫 | 定期重扫 |
 
 **Wayland 拦截不了全局按键,这是协议的安全模型决定的,不是实现问题。**
 任何声称支持的软件实际上都是在让你改 XKB 配置。所以本项目直接给了方案:
@@ -297,6 +323,8 @@ Tauri v2 的文件对话框需要**显式授予权限**,否则命令被 reject,
 ## Wox 插件兼容
 
 **支持 Wox 插件 Python / JavaScript / 可执行文件三类。**
+
+插件查询与结果动作都在独立进程中运行，共享 4 个并发名额。达到上限时会提示稍后重试。运行 Python 插件需安装 Python 3 和插件所需的第三方库，发布包已包含兼容模块 `wox.py`。
 
 ### 协议:argv 传 JSON,stdout 读 JSON
 
@@ -692,7 +720,7 @@ C# 插件编译成 DLL,由 .NET runtime 托管,依赖 `Wox.Plugin.dll`。
 |---|---|
 | `plugin.json` 带注释/尾随逗号 | 清洗后解析(网上插件常见) |
 | 插件先 print 调试信息再 print JSON | 逐行倒序找最后一个合法 JSON |
-| 插件卡在网络请求 | 4 秒超时后 kill |
+| 插件卡在网络请求 | 每次调用 8 秒超时，超时后终止子进程 |
 | 插件非零退出 | 捕获 stderr 前 300 字符显示 |
 | 找不到 Python | 明确提示装 Python 或设 `OMNILAUNCH_PYTHON` |
 | Windows 弹黑框 | `CREATE_NO_WINDOW` |
@@ -823,51 +851,11 @@ cargo check -p omnilaunch-core --target aarch64-apple-darwin   # 通过
 
 拼音表、倒排索引、搜索算法这一整块完全可移植,已在 Windows 上验证交叉编译通过。
 
-## 零外部依赖
+## 外部依赖与更新签名
 
-OmniLaunch 是**自包含**的。不需要安装或运行 Wox、Everything、CapsLock+
-中的任何一个 —— 它们只是设计灵感来源,不是运行时依赖。
+基本搜索、全局热键和 CapsLock 层都可以独立使用。Windows 的 Everything IPC 仅在本地查询没有结果时尝试，软件不会主动启动 Everything。相关测试见 [no_external_deps.rs](omnilaunch/tests/no_external_deps.rs)。
 
-| 能力 | Wox / Everything / CapsLock+ 的做法 | OmniLaunch 的做法 |
-|---|---|---|
-| 文件索引 | Everything 常驻服务建 NTFS 索引 | 自己遍历 + 落盘缓存 + USN 增量 |
-| 搜索 | Everything IPC | 自建倒排索引优先，Windows 索引未命中时可选调用 Everything IPC |
-| 全局热键 | Wox 自己注册 | `RegisterHotKey` 自建 |
-| CapsLock 层 | CapsLock+ 装钩子 | `SetWindowsHookExW(WH_KEYBOARD_LL)` 自建 |
-
-实测验证:把 Everything 和 Wox 进程全部结束后启动 OmniLaunch,日志如下,
-索引/热键/钩子全部正常,且**一次都没提到 Everything**(因为它没在运行):
-
-```
-索引后端: Windows 原生遍历 + USN Journal 增量
-全局热键已注册: Alt+Space
-已加载 22 条 CapsLock 绑定
-键盘钩子已安装: HHOOK(0x1e790ef5)
-索引缓存命中: 2244481 条,355.7 MB
-USN watcher 启动,监听根: ["C://", "D://"]
-```
-
-### 为什么不做"借用 Everything 索引"的优化
-
-看着很划算:Everything 已经建好 NTFS 索引,白拿多好。但代价是:
-
-- 用户必须先装 Everything,安装门槛凭空抬高;
-- Everything 升级改 IPC 协议,搜索直接不可用;
-- 被杀软拦消息、被关掉、被卸载,都会连带把功能搞挂;
-- 每个用户机器上的 Everything 版本/配置都不同,问题无法复现。
-
-Everything 是可选后备，不是运行前置条件。没有它或 IPC 不可用时，OmniLaunch 继续使用自建索引。
-`omnilaunch/tests/no_external_deps.rs` 覆盖不拉起第三方程序、自建索引确定选择和 IPC 后备条件。
-
-白名单里只允许系统自带工具:`explorer` / `open` / `xdg-open`(在文件管理器中定位)
-和 `mdfind`(macOS 自带的 Spotlight CLI,系统组件)。
-
-### 自动更新
-
-设置 → 关于 → 检查更新会验证签名并在用户确认后安装。构建 updater 包前设置
-`TAURI_SIGNING_PRIVATE_KEY_PATH` 指向 Tauri 私钥。私钥不要提交到仓库，发布机应使用
-受保护的密钥存储。发布脚本只发布已签名的 Windows NSIS 与 macOS app 更新包，
-并生成 `latest.json`。此更新通道适用于 updater 已启用的安装包。
+Windows 安装版和 macOS 应用通过 GitHub Releases 的 `latest.json` 获取更新信息。发布者使用 `TAURI_SIGNING_PRIVATE_KEY_PATH` 指定本机签名私钥。私钥应保存在仓库之外。可在 GitHub Actions 手动运行 [macOS 构建](.github/workflows/macos-package.yml)，再在签名机上对下载的更新包签名。
 
 ## 索引缓存
 
@@ -951,10 +939,10 @@ scripts/
 
 ```bash
 # 依赖
-rustup target add ...      # 按需
+rustup update stable
 # Linux 额外需要:libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
 
-cargo test -p omnilaunch-core          # 28 个单测
+cargo test --workspace --locked        # 全工作区测试
 cargo test -p omnilaunch-core --release --test perf -- --nocapture   # 基准
 cargo build -p omnilaunch --release    # 打应用
 ```

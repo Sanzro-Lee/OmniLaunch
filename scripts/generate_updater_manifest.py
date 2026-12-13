@@ -15,7 +15,10 @@ def entry(dist: Path, filename: str, target: str, tag: str, repo: str) -> tuple[
     if not artifact.is_file() or not signature.is_file():
         raise SystemExit(f"Missing signed updater artifact: {artifact} and {signature}")
     url = f"https://github.com/{repo}/releases/download/{tag}/{filename}"
-    return target, {"signature": signature.read_text(encoding="utf-8").strip(), "url": url}
+    value = signature.read_text(encoding="utf-8").strip()
+    if not value or not artifact.stat().st_size:
+        raise SystemExit(f"Empty updater asset or signature: {filename}")
+    return target, {"signature": value, "url": url}
 
 
 def main() -> None:
@@ -29,6 +32,9 @@ def main() -> None:
         entry(dist, "OmniLaunch-windows-x86_64-nsis.exe", "windows-x86_64-nsis", tag, repo),
         entry(dist, "OmniLaunch-darwin-aarch64.app.tar.gz", "darwin-aarch64-app", tag, repo),
     ])
+    # package_macos.sh assembles the .app from cargo build. Without a
+    # Tauri bundle marker the updater requests the OS-architecture key.
+    platforms["darwin-aarch64"] = platforms["darwin-aarch64-app"]
     manifest = {
         "version": version,
         "notes": f"OmniLaunch {version}",
